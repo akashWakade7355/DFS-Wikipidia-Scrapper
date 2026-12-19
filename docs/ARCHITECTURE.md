@@ -1,0 +1,328 @@
+# WikiPath — Technical Architecture
+
+| Field | Value |
+|---|---|
+| Document | ARCHITECTURE.md |
+| Version | 1.0 |
+| Status | Approved — technical architecture baseline |
+| Requirements baseline | PRD.md v1.2 |
+| Scope | P0 MVP, source-to-destination strict DFS |
+| Approach | Single TypeScript application with separated frontend, backend and shared contracts |
+
+> This document defines how to build the approved requirements. It is a planning document, not application code. DESIGN.md will define the specific screens, styling and visual interactions; RULES.md and TASKS.md will define implementation rules and sequencing.
+
+## 1. Architectural goals and fixed constraints
+
+- Require both source and destination English Wikipedia article URLs. No source-only search, BFS, account system or paid API dependency in the MVP.
+- Implement an actual, deterministic depth-first traversal of eligible article links in their recorded document order; return the first route found and immediately stop at the canonical destination.
+- Preserve the DFS exploration tree, outgoing link options, ordered backtracking events and exact click hierarchy as distinct data products.
+- Run long searches outside the frontend rendering lifecycle; supply real-time metrics, cancellation and inspectable partial results.
+- Support a 100,000-unique-article configurable algorithm ceiling, while separately bounding live data-source access. A large controlled fixture is required; a 100,000-page live crawl is not assumed safe or feasible.
+- Keep the architecture small enough for a student to implement, understand, test and run locally without external infrastructure.
+- Do not change PRD metric or success definitions to accommodate a particular library or implementation shortcut.
+
+## 2. Approved technology stack
+
+| Layer | Technology | Reason |
+|---|---|---|
+| Language | TypeScript across frontend, backend, the DFS engine and shared contracts | Consistent types for article IDs, events, options and result states; one primary project language. No C/C++ bridge or second DFS runtime in P0. |
+| Runtime | Node.js supported LTS compatible with locked dependencies | Standard server runtime, native asynchronous HTTP and cancellation; verify supported versions before scaffolding. |
+| Frontend | React + Vite | A lightweight, component-based single-page frontend for the search workspace. |
+| Styling | Tailwind CSS plus targeted CSS for graph and accessibility | Flexible implementation of DESIGN.md without requiring a full UI kit. Exact visual design is deferred. |
+| Graph visualization | React Flow (@xyflow/react) with a deterministic bounded tree layout | Custom article nodes, edges, graph navigation and selection. Do not send or lay out the full 100,000-node graph. |
+| Backend | Node.js + Express | Small REST/SSE server; explicit separation of routes, search orchestration and graph algorithm. |
+| Wikipedia data | MediaWiki Action API + Cheerio HTML parser | Official API for identity resolution and rendered article content; parse eligible anchors in DOM order rather than an alphabetically ordered link list. |
+| Runtime state | In-memory job store, bounded cache and event log | No mandatory database, account or persistence across restarts for P0; clear limits and expiry. |
+| Realtime | Server-Sent Events (SSE) plus REST controls | One-way progress stream; normal HTTP for starting, cancelling and inspecting runs. |
+| Validation | Shared TypeScript schemas (e.g., Zod) plus server-domain validation | Validate all external and client payloads at runtime, not just compile time. |
+| Testing | Vitest, fixture provider, Supertest and Playwright | Deterministic graph/HTML fixtures, API integration and end-to-end UI checks. |
+| Package manager | npm workspaces + committed lockfile | One repository and reproducible dependency installation. |
+
+Exact dependency versions are deliberately deferred to scaffolding. Use currently supported and mutually compatible releases, pin versions and commit the lockfile. A simple SQLite cache or disk-backed job store can be introduced only if controlled tests show memory/retention needs that the bounded in-memory design cannot support, and after documenting the change. No login, Redis, message broker, Kubernetes, external database or separate worker service is a P0 requirement.
+
+## 3. System topology and deployment
+
+```text
+Browser — React/Vite
+  Search form | Live progress | Exploration tree | Navigation path
+          |             ^                 |
+          | REST        | SSE             | paginated REST inspection
+          v             |                 v
++-----------------------------------------------------------+
+| Node.js / Express application (single process for MVP)     |
+| Request validation -> Job manager / cancellation           |
+|                    -> Iterative DFS engine                 |
+|                    -> Run state, tree, events, path        |
+|                    -> Graph provider interface             |
+|                           |                                |
+|                 Global request limiter + cache              |
++---------------------------|--------------------------------+
+                            v
+             English Wikipedia MediaWiki Action API
+
+Test mode swaps in a deterministic fixture provider, not a different DFS.
+```
+
+Use one repository with frontend, backend and shared packages. During local development, Vite proxies /api to the backend so the browser uses a same-origin API. For a built MVP, Express serves the frontend static build and API from one origin. The initial deployment target is local execution; a later hosted environment must support a long-lived Node process, timely SSE streaming, cancellation and explicit resource limits. Do not assume a short-lived serverless function can safely host prolonged crawling jobs.
+
+Public unrestricted access is not an MVP deployment requirement. Bind the local server to localhost by default. Before making the crawler publicly accessible, review infrastructure quotas, origin protections, global concurrency, abuse controls, Wikimedia access conditions, contact identification, privacy and licensing.
+
+## 4. Wikipedia provider and link extraction
+
+### 4.1 Provider abstraction
+
+The DFS engine depends only on a GraphProvider contract, not on Express, React, Wikipedia HTML or a particular HTTP client. Its required operations are:
+- Resolve a supplied article reference/title into a valid canonical article identity, or return a classified missing, invalid or failed resolution.
+- Get an ordered list of eligible outgoing link options for a canonical article, with provenance, source data, extraction completeness and errors.
+- Accept a cancellation signal and report request/cache metadata.
+
+Implement MediaWikiProvider for live data and FixtureProvider for tests and explicitly labelled demos. Fixtures may exercise 100,000 nodes without sending network traffic. A future offline provider can use the same interface but must disclose the dataset timestamp and whether exact anchor labels/order are available. A links-only dump without equivalent order and provenance cannot be presented as the exact live DFS required by the PRD.
+
+### 4.2 Source and destination validation
+
+Both inputs are mandatory. The frontend checks nonempty values and URL shape; the backend independently validates every input before traversal. Allow HTTPS on the exact en.wikipedia.org host, standard port and /wiki/<article-title> path. Reject credentials, arbitrary ports, lookalike domains, external sites, malformed encodings, empty titles and non-article routes. Ignore fragments for node identity while preserving original click hrefs. Strip tracking-only query data when normalizing an input; reject query parameters that change revision, action or article meaning unless explicitly supported later. Do not send requests to the supplied URL directly.
+
+Construct requests only to the fixed read-only endpoint https://en.wikipedia.org/w/api.php with safely encoded allowed parameters. Avoid open-proxy behavior. Resolve normalized titles and redirects through Action API query with redirects and info; require a valid main-namespace page (ns = 0), with pageid. Known non-article namespaces and missing pages are excluded; do not reject all titles merely because they contain a colon. Page IDs, not case-insensitive raw URLs, define canonical unique visits. Persist aliases observed during each run. Resolve both source and destination before first entering the root. Missing input articles produce invalid input; a temporary provider outage produces incomplete/blocked rather than falsely making the input invalid.
+
+### 4.3 Fetch and extract in document order
+
+The approved retrieval strategy uses action=parse with pageid or a resolved revision (oldid) and prop=text, JSON format. This returns parsed article HTML without requiring a browser session. Take any available revision ID and retrieval time, validate the response, then parse the article-content fragment with Cheerio.
+
+Walk eligible anchor elements in document order. The approved scope is article content and eligible content-table hyperlinks, not every clickable website element. Exclude external/interlanguage links, File/Category/Special/Talk and other non-article namespaces, citation/reference-list anchors, edit/login/history links, known red links, navigation templates, site chrome and links to the same article. Design and test selector/filter rules on saved HTML fixtures; avoid brittle assumptions about a single page template. Handle relative hrefs by resolving them against the canonical English article URL; only allow eligible article targets. No JavaScript execution, embedded-resource downloads or raw HTML rendering in the frontend.
+
+For each qualifying anchor, record:
+- source canonical ID, ordered position, original href, validated absolute click URL;
+- visible link text (or genuine accessible/link label, when appropriate), section/occurrence context when available;
+- normalized target reference and later canonical destination ID/redirect metadata if resolved;
+- data source, article revision/retrieval time and inspection state.
+
+Deduplicate equivalent normalized target references within a page, preserving the first eligible occurrence. Different links that redirect to the same canonical article can still be observed options until resolved; the canonical article is visited once. Preserve the first actual hyperlink used for the tree edge. Record unresolved references and later discovered missing/non-article candidates as classified options, not confirmed valid child nodes. Exclude positively known red/non-article links at extraction. Maintain separate observed-option and confirmed-status counts; if validity or extraction is uncertain, label limited/partial knowledge rather than asserting an exact count of reachable pages. Do not launch a request for every unvisited outgoing reference just to populate the tree.
+
+Use a run-scoped snapshot: once an article's options or title resolution are recorded, reuse that observation throughout the run. Store revision and timestamp per inspected article; flag cache hits and age. A live run is not a globally frozen Wikipedia snapshot. If a page's identity changes in a conflicting way during retrieval, retry only within limits or mark the branch incomplete; do not silently invent continuity.
+
+Validate the extraction against real small samples and deterministic HTML fixtures during implementation. API-rendered links may vary with template or revision changes; record the observed href/label and never promise an unchanged future page.
+
+### 4.4 Responsible access and network guardrails
+
+All live requests (including validations, redirects, retries and parsing) use one process-wide scheduler. For the initial local MVP, allow one active live run and at most one in-flight Wikimedia request globally. Use a conservative configurable minimum interval, descriptive User-Agent with project/operator contact, deduplication and bounded freshness-aware cache. Never parallelize traversal or bypass rate limits. Honor Retry-After, MediaWiki throttling/maxlag responses and other backoff requests; stop after bounded retries or a run deadline. Verify current Wikimedia access/robots and content license rules at implementation and deployment.
+
+Proposed starter **application** safety settings (not Wikimedia limits or permission to crawl): user-selected article budget 1–100,000, default 1,000; small live-test request cap (e.g., 100 requests total), a per-request timeout (e.g., 15 seconds), conservative serial pacing (e.g., at least one second between requests, further reduced if required), and a live-run time cap (e.g., 3 minutes). The operator can lower caps, and must not raise them without reviewing applicable policy and infrastructure. Cache hits do not consume network-request budget, but visiting a canonical cached node still consumes article budget. The fixture provider supports the full algorithm budget independently of live-network limits.
+
+Display applicable live request/time/resource constraints before Start. If an operational safety cap, unresolved failure or throttling stops the run before its article budget, return incomplete/data-source blocked with partial recorded tree, not a false limit/exhaustion result. A full live 100,000-page crawl is neither promised nor a release test.
+
+## 5. Iterative DFS engine (TypeScript)
+
+Implement the pure domain traversal in TypeScript in backend/src/algorithms/dfs.ts, using an explicit stack and an asynchronous provider contract. The engine is independent of React Flow, Express and storage implementation details.
+
+### 5.1 Core state
+
+| Structure | Contents |
+|---|---|
+| Visited set | Canonical page IDs entered by DFS, one entry per article. |
+| Explicit stack | One frame per active article: node ID, ordered option list reference or inspection state, next option index. |
+| Node/parent maps | Canonical article record, first-visit parent, incoming option ID, children in visit order, visited/exhausted/failed status, depth. |
+| Option records | Observed ordered outgoing references; status: pending, considered, child visit, already visited/cycle, ineligible, or retrieval failed. |
+| Event log | Monotonically ordered enter, option inspection, skip, return/backtrack, error, and completion events. |
+| Metrics | Unique visits, depths, normal backtracks, failed retrievals, option counts, network requests, elapsed time. |
+| Cancellation token | AbortController per job, propagated down to fetch, limiter waits and the traversal loop. |
+
+The tree is derived from first-visit parent links; same-article and repeated/cycle edges must not create duplicate tree nodes. The event log is the source for ordered returns, not a reverse graph edge.
+
+### 5.2 Traversal specification
+
+1. Validate and resolve both input identities. Initialize the job, metrics and empty stack.
+2. Enter the root exactly once, record its visit, depth 0 and no parent. If root is target, finish Found with zero clicks and no outgoing inspection.
+3. For the current frame, retrieve its ordered outgoing link options on first expansion, unless the destination was already reached or a limit prevents further work.
+4. Examine the next option in order. Resolve the reference safely if its identity is unknown. Skip confirmed ineligible or already visited canonical IDs, recording their status without adding a node; classify unresolved failures separately.
+5. For an eligible new canonical article, enforce the unique-visit budget, mark visited, record the exact incoming hyperlink and parent, and push its frame. Increment distinct visit count once. Check destination immediately after entry; if found, stop before inspecting or fetching its outgoing links. The target visit at the final allowed node succeeds.
+6. When a frame has no remaining eligible options and extraction was complete, mark exhausted and pop. If a parent remains, record a backtrack from child to parent and continue at the parent's next option. Failed/incomplete branches are returned from with a separate failure reason; do not label them fully exhausted.
+7. Stop on Found, article limit, cancellation, provider/resource limit, or empty stack. Search exhausted is allowed only if all exploration was conclusively complete and unresolved failures cannot conceal a branch. Reconstruct a found route using the parent/incoming-option chain; verify each transition against recorded observed evidence.
+
+Do not recurse on the JavaScript call stack, sort outgoing links, prioritize a destination-looking title, check later direct target links before their turn, switch to BFS, or search for other paths after success. DFS is about actual first-visit ordering, not merely choosing a route labelled DFS.
+
+### 5.3 Terminal states and metrics
+
+The job state machine is validating -> running -> one terminal state. A waiting-for-provider condition is substate/progress information, not an alternative success state. Invalid inputs may terminate from validation. Terminal states: found, limit_reached, search_exhausted, incomplete, cancelled, invalid_input. Use PRD §7 wording on the UI. Once a terminal decision is committed it is immutable; serialize state changes so a late callback cannot change the result or add visits after cancellation. Target at final permitted visit takes priority over article-limit failure.
+
+- Unique visits = cardinality of the canonical visited set; validity resolution alone is not a visit.
+- Path clicks = successful route article count minus 1; redirects and backtracks add no manual click.
+- Current depth = active stack length minus 1 while nonempty; retain final/max depth in the result.
+- Backtracks = normal completed/exhausted child-to-parent returns. Failed branch returns are recorded with failure reason and tracked separately; a root pop is not a child-to-parent return.
+- Outgoing option count = distinct eligible extracted references, not tree child count. Include pending/skip references with their status; report unknown for uninspected and partial for incomplete extraction.
+- Links examined = candidate option records advanced by DFS, counted once per frame cursor; a cached hit or rejected candidate must not masquerade as a visit.
+- Network requests = actual provider requests across all operations/retries, not visits; capture cache hits separately.
+- If found, preserve source-to-target path in a separate result; otherwise path is absent, not an incomplete chain labelled successful.
+
+Complexity on a fixed finite observed graph: O(V + E) traversal work if identity/link lookups are constant amortized and each eligible option is examined once. V is unique entered nodes; E is observed eligible outgoing options relevant to the run. Explicit stack O(depth), visited/parents O(V); retaining link records, tree and ordered events additionally needs O(V + E) space, plus bounded caches. Real network time and HTML parsing depend on remote response latency, data size and request limits, not just the graph complexity.
+
+## 6. Run data contracts and retention
+
+Conceptual contracts below become shared runtime-validated TypeScript types in implementation, not final application source.
+
+| Record | Required fields |
+|---|---|
+| ArticleIdentity | pageId, title, canonicalUrl, namespace, requestedReference, optional redirect chain. |
+| ArticleNode | nodeId (canonical page ID), article identity, parentId or null, incomingOptionId or null, depth, visitSequence, status, extractionState, outgoingOptionCount (nullable), childCount, source revision/timestamp. |
+| LinkOption | optionId, sourceId, orderIndex, originalHref, safeClickUrl, observedLabel/context, targetReference, targetPageId or null, redirect metadata, status and optional failure reason. |
+| TraversalEvent | jobId, sequence, observed time, kind, nodeId, related node/option IDs, reason, changed metrics or state delta. |
+| SearchJob | opaque jobId, source and target canonical identities when available, requested article budget, operational limits, provider kind, state, timestamps, metric summary, root ID, final result metadata. |
+| PathStep | position, from article, incoming observed link label/href/context and safeClickUrl, next article (redirect relationship if present). |
+| NavigationPath | source, target, ordered verified PathStep records, pathClickCount, provenance, Found status. |
+
+The root has no incoming link; source equals target produces an empty step list. Link option IDs should be stable within a run (e.g., source node ID plus extraction-order index). Record original href separately from safe normalized URLs; never activate unsafe schemes or hosts. Where an actual visible label cannot be determined, preserve recorded evidence and indicate label unavailable, not a fabricated label.
+
+Retain runs in an in-memory store for the current result session with a configurable expiry for inactive/completed runs (suggested local default 60 minutes after last access), max retained jobs, byte/record ceilings and bounded shared cache. Never evict recorded data from an active run to make progress; stop safely as incomplete before a resource cap would discard evidence. Retain coherent partial records if a cap prevents complete extraction; mark counts partial. Add lightweight paging to tree children, options, path and event history, with stable sort order and cursor. Deleting or expiring a run must clearly return expired/not available; no permanent history requirement. Do not retain full raw article HTML after extracting the necessary evidence unless a bounded, licensed test fixture is deliberately saved.
+
+## 7. Application API and real-time events
+
+All endpoints are same-origin, use JSON unless SSE, and are scoped to an anonymous current browser session/job owner. Opaque random job IDs plus a same-site HttpOnly session identifier provide basic isolation without accounts. Validate requests at runtime. Use clear 4xx errors for invalid requests, missing/expired jobs and active-job conflicts; use a structured error code/message without exposing stack traces.
+
+| Method and route | Purpose |
+|---|---|
+| POST /api/searches | Accept sourceUrl, targetUrl, maxArticles. Validate shape, enforce one active job, create job and return 202 + job ID/state. Resolve Wikipedia identities asynchronously; report invalid_input if semantic validation fails. |
+| GET /api/searches/:id | Authoritative job summary, source/target identities, latest event sequence, current metrics, status, root ID and result availability. |
+| GET /api/searches/:id/events | SSE stream with ordered event IDs, batched delivery if necessary and heartbeat. |
+| POST /api/searches/:id/cancel | Idempotent cancellation, abort pending requests/waits and finalize partial result. |
+| GET /api/searches/:id/tree?parentId=&cursor=&limit= | Root or a bounded ordered page of first-visit child nodes; return child counts and next cursor. |
+| GET /api/searches/:id/nodes/:nodeId/options?cursor=&limit= | Inspect the observed outgoing link options in extraction order, statuses and counts; no new provider requests from inspection. |
+| GET /api/searches/:id/history?cursor=&limit= | Page all retained ordered traversal/backtrack events. |
+| GET /api/searches/:id/path?cursor=&limit= | Read ordered successful path metadata/steps; explicit path-unavailable state if not found. |
+
+For SSE, assign monotonic sequence IDs when events are recorded. A client connects after job creation; on first connection replay retained events after its known sequence (or provide snapshot and subsequent events). On reconnect use Last-Event-ID, deduplicate events, detect gaps, and refresh summary/paginated data if replay is too large or unavailable. Snapshot and subscription must be coordinated so no events are lost between them. Keep full retained traversal history separately from the transport buffer. Never include entire adjacency lists, path or tree in every progress event. Use heartbeat, no-cache, disable response buffering where applicable and respect stream backpressure. Slow/disconnected clients must not block DFS or cause unlimited queued writes. On terminal event, client closes its EventSource; it can still inspect via REST. A disconnect is not a failure or cancel by itself; the run remains bounded by its limits.
+
+Suggested event kinds: validated, node_entered, options_extracted, link_considered, link_skipped, branch_returned, retrieval_failed, provider_wait, progress, run_finished. Carry IDs/deltas and authoritative counters. The browser can animate transitions proportionally, but animation must never determine or modify traversal order, fetch additional articles, or invent events.
+
+## 8. Frontend structure and visualization model
+
+React is a client of the backend, not the crawler. Keep form state, server run state and visual UI state separate. A local reducer/hook can manage search state and event sequence; no global third-party state manager is required initially. Update counters immediately from real events; batch visual graph updates to avoid excessive layouts.
+
+- **Search configuration:** required source and destination input, budget indicator/control, known network constraints, explicit Start. No mode picker, no auto-submitted preset. The form remains input-validated even if frontend code is bypassed, because the backend repeats checks.
+- **Live progress:** current article, active path/stack summary (bounded), visits against requested budget, depth, backtracks, elapsed time, latest actual events, waiting/failure explanations and Cancel. Show actual state during connection disruptions; do not animate fabricated visits. Live graph is supporting visual content.
+- **DFS Exploration Tree:** canonical root and first-visit child hierarchy retained after any commenced run; React Flow renders only a bounded set of loaded/expanded nodes and edges. Use deterministic sibling ordering from recorded traversal. A selected-node inspector pages all observed options with status and counts, including unvisited/cycle references. Reference edges are not new visited tree nodes. Provide access to collapsed children and ordered return history, highlighted found path when available, and an accessible text/tree/list alternative. Avoid full graph layout per event; do not load the whole graph merely to display totals. Suggested UI starting window: no more than 100 visible graph nodes and pages of ~50 children/options/events, subject to performance tests and DESIGN.md.
+- **Exact Navigation Path:** independent ordered linear view; display source, each actual recorded link instruction and next canonical article until destination. Include link provenance or redirect details and clickable safe URLs. For very long paths, use virtualized/paginated list without losing the full reported route, click count or order. When unavailable, clearly explain the run outcome and keep tree inspection available.
+- **Presentation:** desktop, mobile, keyboard, labels/shapes beyond color, reduced-motion support. Graph styling, placement, interaction states, empty/loading/error screens and animation speed will be finalized in DESIGN.md.
+
+The visual tree represents observed exploration, while the path represents the successful subset of parent edges. They are intentionally separate components using the same authoritative run records.
+
+## 9. Proposed repository structure
+
+```text
+WikiPath/
+├── AGENTS.md
+├── README.md
+├── package.json
+├── package-lock.json
+├── .gitignore
+├── .env.example
+├── docs/
+│   ├── PRD.md
+│   ├── ARCHITECTURE.md
+│   ├── DESIGN.md
+│   ├── RULES.md
+│   ├── TASKS.md
+│   └── MEMORY.md
+├── frontend/
+│   ├── package.json
+│   └── src/
+│       ├── components/
+│       │   ├── search/
+│       │   ├── live-progress/
+│       │   ├── exploration-tree/
+│       │   ├── navigation-path/
+│       │   └── common/
+│       ├── pages/
+│       ├── hooks/
+│       ├── services/
+│       ├── styles/
+│       ├── App.tsx
+│       └── main.tsx
+├── backend/
+│   ├── package.json
+│   └── src/
+│       ├── algorithms/dfs.ts
+│       ├── providers/
+│       │   ├── graph-provider.ts
+│       │   ├── mediawiki-provider.ts
+│       │   └── fixture-provider.ts
+│       ├── services/
+│       │   ├── article-resolver.ts
+│       │   ├── scraper.ts
+│       │   ├── request-scheduler.ts
+│       │   └── search-manager.ts
+│       ├── stores/
+│       │   ├── run-store.ts
+│       │   └── cache.ts
+│       ├── routes/
+│       ├── middleware/
+│       ├── utils/
+│       └── server.ts
+├── shared/
+│   ├── package.json
+│   └── src/
+│       ├── types/
+│       ├── schemas/
+│       └── constants/
+└── tests/
+    ├── fixtures/
+    ├── unit/
+    ├── integration/
+    └── e2e/
+```
+
+This is the proposed eventual repository, not a claim that any source files exist yet. Keep domain DFS independent of HTTP, parsing, storage and React; the search manager owns lifecycle, the provider owns graph retrieval, the store owns recorded run data, and routes expose validated contracts. Allow modest refactoring if architecture boundaries remain intact. Do not create unnecessary empty directories until the corresponding task requires them.
+
+## 10. Reliability, security and operational limits
+
+- Enforce allowlisted endpoint construction and host/scheme validation; discard external redirects, disable unrestricted HTTP redirects, validate resolved click URLs, limit body size and decompressed provider responses, and never accept an arbitrary fetch proxy request.
+- Use server-enforced runtime schemas, same-origin request validation for state-changing actions, session ownership checks, opaque IDs, local binding by default, total/session job quotas, bounded request bodies and resource budgets.
+- Display/escape article titles and labels as text via React; never inject scraped HTML, scripts, inline event handlers, or unsafe links. External article links open safely with appropriate rel attributes. Do not collect unnecessary personal data or log session secrets.
+- Propagate cancellation to all fetches/scheduler waits and periodically yield during cached/fixture traversal so the event loop can service Cancel and SSE. Check cancellation before fetching, before entering each node and before committing new state. Never run an unbounded tight synchronous loop.
+- Apply bounded request timeouts, retry classification, backoff and total deadline. Differentiate permanent invalid/missing from temporary network, parse, access and rate-limit failures. Do not declare an unresolved failure a dead end.
+- Keep query records, logs and memory bounded. For large or slow runs, return truthful partial results instead of exceeding memory, losing evidence or misrepresenting a completed search.
+- Record run/provider source (live, cached, fixture), counts, errors, event sequence and durations; log only necessary diagnostic information. A simulated demo must be conspicuously labelled and use the same traversal engine if it represents algorithm behavior.
+- If deploying publicly later, reassess rate/abuse protection, session security, HTTPS, content attribution, runtime support and shared capacity before enabling live searches.
+
+## 11. Verification strategy
+
+| Test group | Required coverage |
+|---|---|
+| DFS unit tests on fixtures | True order; multiple routes with a longer first path; direct target link later in order; backtracking; cycles/aliases; source equals destination; target on final visit; exhausted vs limit vs incomplete; cancellation. |
+| Extraction tests | HTML fixtures with ordered links, duplicate/fragment hrefs, visible label different from article title, content-table links, reference lists, navigation templates, invalid/non-article/red links, redirects, relative URLs and incomplete/malformed extraction. |
+| Provider tests | Fixed allowlisted endpoint; normalized identity/namespace; missing source/target; redirect maps; network timeouts/throttling; global scheduler/request caps; cache reuse; partial evidence preservation. |
+| API integration | Required inputs on both layers, invalid host rejection, 202 lifecycle, job ownership, single active job, SSE sequence/reconnect and terminal closure, cancellation/idempotence, pagination and valid path provenance. |
+| Frontend E2E | Empty configuration, successful/failed controlled searches, accurate live events, final tree including abandoned branches and unvisited option counts, clickable exact linear hierarchy, accessible inspection and cancellation. |
+| Large fixture | Iterative traversal through 100,000 nodes, including deep-chain and broad/bounded variants; no recursive call-stack overflow; exact counts; bounded UI and paginated data; cancellation while work is underway. |
+| Safe live smoke test | Small compliant test against actual English Wikipedia (including Film → Marvel Comics under a safe budget), with truthful result and actual observed links; no specific route or successful outcome required. Fixture tests provide deterministic acceptance. |
+
+Test all PRD §10 scenarios; do not mark a requirement done from a mocked screenshot or static visualization. Verify exact incoming link evidence and tree children against the recorded event order. Benchmark memory and responsiveness before changing storage or visual rendering limits; document measured results rather than inventing performance scores.
+
+## 12. Approved decisions and change control
+
+The project owner explicitly selected TypeScript for the DFS engine, in-memory initial storage, and React Flow for graph visualization, and requested finalization of the architecture. These choices are binding for P0. The other baseline architecture recommendations are retained as drafted.
+
+| Decision | Approved baseline |
+|---|---|
+| Stack | React + TypeScript + Vite frontend; Node.js + Express + TypeScript backend; strict iterative DFS in TypeScript; shared contracts in one npm workspace. |
+| Link retrieval | Official MediaWiki Action API for canonical identity and parsed article HTML; Cheerio preserves document anchor order. No arbitrary website scraping. |
+| Graph visualization | React Flow with bounded, ordered DFS tree rendering and a node inspector; separate linear path component. |
+| Real-time | REST + SSE; single Node service for MVP. |
+| Storage | Bounded in-memory jobs/cache/event log for initial MVP; no database required. SQLite/disk storage only after a documented measured need and owner approval of the change. |
+| Hosting | Local-first, with a single active live run and conservative operational caps. Evaluate persistent Node hosting and public-use safeguards separately. |
+
+Unresolved details for later documents: visual styling and precise screen layout (DESIGN.md); package versions, exact extraction selectors and appropriate live limits after compatibility/policy validation; coding standards and concrete implementation/testing tasks (RULES.md and TASKS.md). No application implementation has begun.
+
+This document is the approved version 1.0 technical architecture baseline. Changes affecting the PRD or these approved architectural decisions must be agreed explicitly with the owner and reflected in the affected documents. Record architecture decisions and deviations in MEMORY.md. The illustrative operational settings, exact package versions and extraction selectors remain implementation-time validation items, not authorization to exceed Wikimedia policies.
+
+## 13. Technical references
+
+These are the reference documents consulted for the architecture; verify version-specific compatibility and current policy again at implementation.
+
+- MediaWiki Action API, query and redirects: https://www.mediawiki.org/wiki/API:Query
+- MediaWiki Action API, parsed article content: https://www.mediawiki.org/wiki/API:Parsing_wikitext
+- MediaWiki API etiquette: https://www.mediawiki.org/wiki/API:Etiquette
+- Wikimedia Foundation API Usage Guidelines: https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines
+- Cheerio HTML parsing: https://cheerio.js.org/docs/intro/
+- SSE and EventSource: https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events
+- React Flow graph component: https://reactflow.dev/api-reference/react-flow
+- Vite project setup: https://vite.dev/guide/
+- Node.js global APIs: https://nodejs.org/api/globals.html

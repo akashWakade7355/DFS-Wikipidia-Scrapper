@@ -1,0 +1,323 @@
+# WikiPath — Development Roadmap and Task Tracker
+
+| Field | Value |
+|---|---|
+| Document | TASKS.md |
+| Version | 1.0 |
+| Status | Approved — development roadmap baseline |
+| Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
+| Baselines | PRD.md v1.2; ARCHITECTURE.md v1.0; DESIGN.md v1.0; RULES.md v1.0 |
+| Approach | Algorithm-first, fixture-first, incremental vertical integration |
+| Current implementation progress | 18/30 implementation tasks complete |
+| Current milestone | M4 complete — stop after G4 pending further authorization |
+| Start authorization | GRANTED — T01–T18 authorized on 2026-12-19 |
+
+## 1. Purpose and execution policy
+
+This file converts the approved product, architecture, design and development rules into implementation milestones. It is a checklist for the AI coding agent and the project owner, not evidence that the application already exists. Current progress is recorded in the task boxes and summary below.
+
+Do not begin scaffolding, installing dependencies, coding, running live Wikipedia requests or deploying until the owner has approved the planning documents and explicitly authorized development. Finalizing this roadmap alone does not authorize coding.
+
+The approved algorithm-first sequence is to prove the algorithm in isolation on deterministic fixtures before implementing the live Wikipedia provider, then integrate the backend and frontend. This keeps failures attributable to a particular layer. P0 includes both final visual results and real event-driven live progress; do not postpone either to an optional phase.
+
+### Task status and verification
+
+- Pending: an unchecked task box means unstarted or not yet verified.
+- In progress: note the active task ID in MEMORY.md and the task tracker; keep its checkbox unchecked until verified.
+- Blocked: note the exact issue, prerequisite or decision in MEMORY.md; keep it unchecked.
+- Done: check a task box only after its acceptance criteria and required checks have actually passed.
+
+Use one task (or a coherent milestone when appropriate) at a time. Routine choices within approved scope do not need separate approvals. Ask before material scope, architecture, security policy, design or deployment changes. Continuous testing is mandatory; every task has applicable checks and tests, not merely the final phase. Review after every milestone: demonstrate completed work when applicable, summarize acceptance checks and actual test results, disclose blockers or deviations, and identify the next milestone. Present that checkpoint to the owner before proceeding to the next milestone. If a milestone gate fails or the owner requests changes, resolve the issue before continuing. Routine tasks within the approved milestone do not require separate approval. Store real commands/results in MEMORY.md; never premark work done. Verify dependencies before starting a task; explicit prerequisite references below supplement the prior milestone gate.
+
+### General definition of done
+
+For every implementation task: meet its acceptance criteria, preserve approved scope, add or update applicable tests, run lint/typecheck/test/build checks as appropriate, inspect the result and diff, document meaningful decisions/outcomes in MEMORY.md, then mark the task done. No required failed/unrun test or known blocking issue can be silently waived. A milestone gate must pass before proceeding. For tooling commands that do not yet exist, record that fact explicitly; create the required scripts during M1.
+
+## 2. Milestone map
+
+| Milestone | Tasks | Goal | Exit gate |
+|---|---|---|---|
+| M0 — Planning readiness | P01–P03 (planning, not counted) | Complete and approve documentation; receive explicit start authorization | G0 |
+| M1 — Foundation | T01–T03 | Reproducible TypeScript workspace and shared contracts | G1 |
+| M2 — DFS engine | T04–T08 | Correct deterministic traversal, path and event records | G2 |
+| M3 — Wikipedia provider | T09–T13 | Safe, ordered, evidence-preserving article retrieval | G3 |
+| M4 — Backend and realtime | T14–T18 | Bounded jobs, REST, SSE and cancellation | G4 |
+| M5 — Frontend vertical slice | T19–T22 | Real fixture-driven end-to-end search workspace and both results | G5 |
+| M6 — Visual experience | T23–T26 | Polished, adaptive, animated, accessible exploration and path | G6 |
+| M7 — Verification and local release | T27–T30 | Full acceptance, stress tests, compliant live smoke and local handoff | G7 |
+
+Implementation task count: 30. Planning tasks are separate. Milestones are arranged in prerequisite order, not calendar commitments. Specific effort and completion dates will be estimated after repository/toolchain inspection, not invented here.
+
+## 3. M0 — Planning readiness
+
+**Dependencies:** none. No application implementation or live crawl.
+
+- [x] **P01 — Finalize remaining planning documents.** Approved planning files verified in the implementation workspace on 2026-12-19; MEMORY.md initialized with the verified handoff and authorization record.
+- [x] **P02 — Confirm implementation handoff.** Confirmed the current repository root and all seven planning files on 2026-12-19. Scope remains local-first with no public crawler release.
+- [x] **P03 — Obtain explicit authorization to start.** Owner explicitly authorized Module 1 tasks T01–T08 on 2026-12-19.
+
+**G0 — Ready to implement:** all seven planning documents finalized, no unresolved blocking conflicts, ownership/workspace known, express start authorization recorded. Current G0 status: passed on 2026-12-19; the owner authorized T01–T08 and later extended authorization through T18.
+
+## 4. M1 — Foundation and shared definitions
+
+**Depends on:** G0.
+
+- [x] **T01 — Initialize the workspace and toolchain.**
+  - Work: inspect existing files (preserve owner edits); set up npm workspaces for frontend, backend, shared; choose compatible supported Node/TypeScript/React/Vite/Express releases and pin dependencies; gitignore, sample environment and README setup notes. Use approved folder boundaries, create directories when needed.
+  - Acceptance: reproducible install with lockfile, local development scripts and a minimal reachable frontend/backend scaffold. No public deployment or premature live calls.
+  - Verify: installation, smoke start/build, dependency compatibility and safe local configuration. Record exact versions and commands in MEMORY.
+
+- [x] **T02 — Establish strict code quality and test infrastructure.**
+  - Depends on T01. Configure strict TypeScript, ESLint, Prettier and npm quality/build scripts. Set up Vitest, Supertest and Playwright test structure, with fixture folder and dependency-free network tests where possible.
+  - Acceptance: lint, formatting check, typecheck, unit test and build commands execute successfully on the scaffold; test failures correctly fail the command; browser smoke harness is runnable.
+  - Verify: execute available quality gates and a minimal actual test. Don't claim application correctness from a scaffold test.
+
+- [x] **T03 — Define shared domain contracts and settings.**
+  - Depends on T02. Define runtime-validated inputs, identities, link options, nodes, events, jobs, states, metrics, paths, paged payloads and errors per architecture. Include the 1–100,000 unique-article budget (default 1,000) and separate configurable operational limits without claiming validated live settings.
+  - Acceptance: strict shared types and runtime parsing used across package boundaries; invalid fields/bounds rejected; explicit terminal state and nullable/partial count semantics.
+  - Verify: schema boundary, required source/target, numeric range and event contract tests; lint/typecheck/build.
+
+**G1:** codebase starts locally, shared contracts are verified and quality scripts run. Owner receives reproducible setup commands. **Passed 2026-12-19**; see T01–T03 evidence in MEMORY.md.
+
+## 5. M2 — Algorithm correctness before networking
+
+**Depends on:** G1. Use deterministic graph fixtures; no Wikipedia network access.
+
+- [x] **T04 — Define GraphProvider and FixtureProvider.**
+  - Work: implement the approved provider abstraction, ordered fixture options, canonical ID/alias resolution, provenance, fixture errors, mock delays and cancellation. Create small synthetic graphs with differing link labels and directed edges.
+  - Acceptance: provider is independent of React/Express; deterministic fixtures support the same contract as future live retrieval; test fixtures explicitly labelled.
+  - Verify: fixture identity, ordered options, duplicate/alias and classified failure tests.
+
+- [x] **T05 — Implement strict iterative DFS.**
+  - Depends on T04. Implement stack frames, canonical visited set, ordered option cursor, parent/incoming link records and backtrack semantics in backend/src/algorithms/dfs.ts. Do not use recursive calls or target heuristics. Check target at entry and enforce visit budget.
+  - Acceptance: correct first-discovered traversal even when a shorter alternative exists; no duplicate canonical visits; direct link later in order is not jumped to; target at last allowed visit succeeds.
+  - Verify: deterministic tests for linear/direct paths, strict sibling order, multiple routes, later direct target, cycles/duplicates, start equals target, and final budget target.
+
+- [x] **T06 — Implement honest terminal states and lifecycle hooks.**
+  - Depends on T05. Classify empty stack, article cap, unresolved provider failure, invalid input, cancellation and resource limits. Preserve coherent partial evidence. Yield periodically and propagate AbortSignal; never treat failed retrieval as an exhausted dead end.
+  - Acceptance: found/limit/exhausted/incomplete/cancelled/invalid_input semantics match PRD; no work after cancellation takes effect; cancellation during provider wait is supported; no unbounded synchronous loop.
+  - Verify: finite disconnected fixture, failures, time/resource cap simulation, cancellation before/during entry, no late terminal mutation.
+
+- [x] **T07 — Record exploration and reconstruct exact path.**
+  - Depends on T06. Record first-visit parents/children, ordered observed option statuses, unknown/partial counts, monotonic traversal events, normal and failure returns, visit sequence and separate metrics. Reconstruct and verify the incoming-option chain.
+  - Acceptance: actual tree includes abandoned branches; skipped/duplicate/pending references are not tree children; links examined/visited/backtracks/network requests/path clicks distinct. Only Found returns successful hierarchy; zero-click path valid. Preserve genuine label, href, context/redirect information when present.
+  - Verify: backtracking fixture, five options/two children fixture, unknown/partial options, differing anchor label/target and redirect, path edge verification.
+
+- [x] **T08 — Complete deterministic DFS acceptance suite.**
+  - Depends on T05–T07. Assemble and run all algorithm-level scenarios from PRD §10; include a deep-chain preflight (additional 100,000-node tests in M7). Inspect actual event order and path evidence from a small branch/backtrack fixture.
+  - Acceptance: fixture tests establish algorithm order and terminal truth; no hidden BFS, shortcut, repeat visit or fabricated edge. Provider remains replaceable.
+  - Verify: full M2 tests, lint/typecheck/build; demonstrate fixture output to owner and record commands, counts and limitations.
+
+**G2:** independently verified algorithm and evidence model. A deterministic backtracking example can be explained step-by-step. No assertion of a live route yet. **Passed 2026-12-19.**
+
+## 6. M3 — Safe Wikipedia provider and ordered extraction
+
+**Depends on:** G2. Network behavior tested with mocked responses first.
+
+- [x] **T09 — Validate inputs and resolve canonical articles.**
+  - Work: frontend-shared shape rules plus independently enforced server checks for HTTPS exact en.wikipedia.org /wiki/ paths, approved port, credentials, encoding, query/fragment policy; construct only allowlisted Action API requests. Resolve normalized titles, redirects, main-namespace page IDs, missing pages and temporary failures.
+  - Acceptance: source and destination both required; canonical aliases counted once; valid colon-containing article titles not blindly rejected; unsafe URL/redirect rejected; outage is not invalid article.
+  - Verify: mocked API normalization/redirect, missing input, invalid hosts/schemes/ports/routes, fragments and transient failures.
+
+- [x] **T10 — Implement article-content link extraction.**
+  - Depends on T09. Parse approved action=parse HTML using Cheerio; scan eligible anchors in DOM order, filter non-content and non-article references, resolve safe relative hrefs, deduplicate normalized options preserving first occurrence; capture real text, href, accessible label/context where available, revision/timestamp and extraction completeness.
+  - Acceptance: content tables included when eligible; citation/reference lists, navigation templates, site chrome, red links, external links, non-article and same-article links excluded. Pending resolution recorded honestly; missing actual link label not fabricated.
+  - Verify: representative saved/synthetic HTML fixtures, duplicates, relative URLs, fragment variants, extraction order, malformed or partial input and original link evidence.
+
+- [x] **T11 — Implement global request scheduler and cache.**
+  - Depends on T09. Enforce serial scheduling (one live run, one in-flight live request), descriptive User-Agent/contact configuration, bounded caching, per-request timeout, total request/time/response limits, bounded backoff/retry and cancellation. Count all actual requests and retries. Run-scoped snapshots preserve evidence; cache metadata retained.
+  - Acceptance: all provider operations use one limiter; no uncontrolled redirects or unbounded waits; cooling-off/throttle instructions honored; cache/limits do not discard active-run evidence.
+  - Verify: mocked clock/requests for retry counts, cache age and hits, throttle/Retry-After/maxlag handling, abort while waiting/fetching, response size limits and safe endpoint construction.
+
+- [x] **T12 — Integrate MediaWikiProvider.**
+  - Depends on T10 and T11. Compose canonical resolution, rendered article retrieval, parsing/snapshot and ordered options. Classify missing/ineligible versus incomplete data. Switch fixture and live provider through the same GraphProvider; no fallback fixture data disguised as live.
+  - Acceptance: provider can drive existing DFS unchanged against realistic mocked data; inspector data requires no new crawling; failed retrieval cannot masquerade as dead end.
+  - Verify: integration using mock API with ordered links, redirects, caching, failures and path provenance. Re-run DFS suite using contract-compatible provider tests.
+
+- [x] **T13 — Validate live-operation configuration before real requests.**
+  - Depends on T11–T12. Review current Wikimedia API usage/access, robots restrictions, terms and attribution; verify operator contact and safe config. Record effective conservative limits, cache/freshness settings and policy date/source in MEMORY. Architecture examples (100 requests, 15s timeout, 1s pacing, 3min run cap) are provisional, not permission. Lower limits as appropriate; obtain approval for material deviations.
+  - Acceptance: validated policy-compliant live controls and explicit settings ready for small smoke test; no large crawl. If compliance or operator contact cannot be established, live use remains blocked rather than disabling guardrails.
+  - Verify: config and request-budget tests, reviewed sources and operator-approved operational changes. Any real preliminary sample must be explicitly within the approved safe budget and recorded.
+
+**G3:** WikiPath can retrieve and parse live-compatible source data with verified network safeguards. A live crawl is not a required pass signal here; a compliant small actual-data check remains M7. **Passed 2026-12-19 using mocked responses only. Live access remains disabled until the owner supplies the project contact.**
+
+## 7. M4 — Backend, jobs and real-time progress
+
+**Depends on:** G3 (including validated controls before enabling live mode).
+
+- [x] **T14 — Implement in-memory run store and retention.**
+  - Work: store bounded job records, nodes, ordered options, events, path and caches; enforce expiry, job/record/byte caps, stable paged reads and explicit expiration/errors. Stop incomplete rather than silently evict active evidence.
+  - Acceptance: full recorded tree/options/history/path inspectable within bounded storage; overflow retains coherent partial record; no mandatory database.
+  - Verify: memory-cap, expiry, pagination/cursor, ownership contract and partial retention tests.
+
+- [x] **T15 — Implement search manager and lifecycle.**
+  - Depends on T14. Connect validation, chosen provider, iterative DFS, store, real metrics and event publication. Enforce one active live job, serialized state, terminal immutability, cancel/AbortController and deadlines.
+  - Acceptance: duplicate starts prevented; cancellation idempotent; no late callbacks mutate terminal results; same-article zero clicks and final-budget success maintained.
+  - Verify: job manager fixture/mocked provider tests for validation, concurrency, error/cancel races, time/resource caps, exhaustion and recovery.
+
+- [x] **T16 — Implement validated REST API.**
+  - Depends on T15. Implement documented start, job summary, cancel, tree children, node options, history and path endpoints. Validate request/response shapes, opaque IDs, session ownership, same-origin mutation protections, bounded body/page sizes; local binding by default.
+  - Acceptance: expected route and status semantics; expired and path-unavailable explicit; paged inspection reads stored records only; no unauthorized access or arbitrary fetch proxy.
+  - Verify: Supertest API lifecycle, invalid requests/IDs, unauthorized access, duplicate jobs, cancellation, all pages and expired job tests.
+
+- [x] **T17 — Implement reliable SSE stream.**
+  - Depends on T15–T16. Monotonic IDs, coordinated initial snapshot/replay, Last-Event-ID, deduplication/gap recovery contract, heartbeat, terminal closure, slow-client handling, bounded buffering and cleanup.
+  - Acceptance: event stream shows actual ordered progress; reconnect can synchronize authoritative state without duplications/loss; no full adjacency list in each event; disconnect does not itself imply cancellation; no unbounded buffering.
+  - Verify: integration tests for sequence, reconnect/replay/gap, late subscription, slow/disconnected client and terminal close.
+
+- [x] **T18 — Verify backend end-to-end with fixtures.**
+  - Depends on T14–T17. Run a fixture-backed job through actual REST/SSE, observe its first visits and backtracks, inspect each option/history page and retrieve exact path; cover cancelled, incomplete and limit scenarios.
+  - Acceptance: backend exposes the exact recorded graph/path and authoritative counters independent of frontend; security, cancellation and resource guards pass; no invented network traffic or events.
+  - Verify: complete unit/integration suite plus lint/typecheck/build; record example outputs and evidence.
+
+**G4 — PASSED 2026-12-19.** Backend API is testable locally and truthfully streams actual DFS events from fixture runs. Full format, lint, typecheck, unit/integration tests and build passed; no live requests were made. Stop here until the owner authorizes M5.
+
+## 8. M5 — Frontend vertical slice
+
+**Depends on:** G4. Build working interface with actual fixture-backed backend before visual polish; distinguish fixture/test mode visibly. The final app must support real approved live data.
+
+- [ ] **T19 — Build search form and configuration.**
+  - Work: separate initially empty source and destination URL inputs, example hints (not automatic defaults), visit-budget control, operational limit disclosure, validation, Start/Cancel/Search Again controls and server validation messages.
+  - Acceptance: cannot start missing or unsupported inputs; no source-only mode, automatic submission or duplicate job. Cold load empty; explicit Search Again retains editable values as DESIGN permits.
+  - Verify: form component and Playwright tests for both required fields, invalid host, budget range and duplicate Start.
+
+- [ ] **T20 — Connect client state and live progress.**
+  - Depends on T19. REST services, SSE connection/replay, authoritative reducer, job lifecycle, real counters/current node/depth/backtracks/elapsed time, data-source/wait/failure state, cancellation and reconnect/expiry UX.
+  - Acceptance: actual counts reflect backend; connection interruption marked stale until synchronized; no fake progress; terminal status immutable; cancel stops backend and preserves partial data.
+  - Verify: component/reducer events and Playwright tests including reconnect, duplicates, cancellation, waiting and terminal states.
+
+- [ ] **T21 — Build bounded DFS Exploration Tree.**
+  - Depends on T20. React Flow with canonical root, first-visit child edges and deterministic top-down/sibling order; initial bounded render window, expansion/collapse/paging, node inspector for observed options, child counts, statuses, all recorded history and backtrack chronology. Include accessible tree/list alternative.
+  - Acceptance: recorded first-visit branches and every stored option inspectable via bounded navigation; observed counts not confused with child count; pending/skipped/failed distinct; no extra crawl from inspecting; highlight verified found path without hiding other branches.
+  - Verify: fixture graph containing abandoned branches, duplicate cycle links, five options/two children, unknown/partial counts; check actual edges, labels, history order and bounded loading.
+
+- [ ] **T22 — Build independent Exact Navigation Path and results summary.**
+  - Depends on T20–T21. Render full-width vertical source/step/next destination hierarchy below tree; actual recorded link labels, safe click URLs, next article/redirect context and page/paginated access for long routes. Distinguish click count versus visits. Keep partial tree with unavailable-path explanation for other outcomes.
+  - Acceptance: found route contains only verified click chain, zero-click handled, no backtracking steps, words "shortest" or global "unreachable" not misleadingly asserted. Each step navigable via genuine observed link; separate result visible.
+  - Verify: real API fixture with longer first-discovered route, redirects, different label and target title, zero-click, limit/incomplete/cancelled and long path pagination.
+
+**G5:** a working source-to-destination search can be demonstrated through the frontend with real fixture-driven traversal events and both required post-run result views. Functional before polish; no hardcoded substitute route.
+
+## 9. M6 — Approved visual design and animated traversal
+
+**Depends on:** G5.
+
+- [ ] **T23 — Apply adaptive theme and component styles.**
+  - Work: DESIGN semantic tokens, typography, spacing, status shapes/text, layout; adaptive system light/dark updates without ending/resetting the run. Match approved graph-first workspace with no unnecessary UI features.
+  - Acceptance: both themes readable; system changes preserve active run and selected node; actual contrast and focus states checked, not color-only status.
+  - Verify: visual/keyboard checks and theme-change browser test.
+
+- [ ] **T24 — Refine exploration canvas and vertical result hierarchy.**
+  - Depends on T23. Desktop tree with side inspector; narrower screens stack inspector then exact path. Add graph pan/zoom, focus controls, manual selection, follow preference and jump links. Preserve bounded rendering and full access to all recorded data.
+  - Acceptance: desktop and mobile maintain the approved vertical two-result arrangement; long titles handled; no unwanted page overflow; manual pan not overwritten; accessible alternative usable.
+  - Verify: responsive browser checks, long/wide/deep fixture and keyboard tests.
+
+- [ ] **T25 — Implement event-driven DFS animations.**
+  - Depends on T20–T24. Map real event states to node entry, forward travel, skipped/failed option status, labelled amber backtrack cue and final route highlighting. Use approved initial timing ranges, batch paint/layout when needed; preserve real history and authoritative counters. Honor reduced-motion and manual inspection.
+  - Acceptance: no invented transitions/visits/reverse links; animation does not delay backend DFS; waiting, cancel and terminal states stop traversal motion appropriately; reduced-motion renders immediate equivalent state.
+  - Verify: deterministic event replay and Playwright checks of forward entry, branch return, success highlight, cancellation, fast event bursts and reduced-motion behavior.
+
+- [ ] **T26 — Complete UI state and accessibility review.**
+  - Depends on T23–T25. Review all DESIGN §12 checklist items including validation, loading, waiting, reconnecting, expired, terminal outcomes, keyboard focus, contrast, text alternative and responsive layout. Fix clipping/overlap; keep fixture/cache/live labels truthful.
+  - Acceptance: approved adaptive theme, vertical layout, both result views and animations work together; relevant WCAG 2.2 AA checks meet design target; no unapproved modes/features.
+  - Verify: Playwright responsive/keyboard/focus checks, contrast review and real fixture demo; document manual and automated outcomes.
+
+**G6:** visual prototype is complete as a functioning interface powered by actual backend events, with an equivalent reduced-motion experience.
+
+## 10. M7 — Full verification, safe live smoke and local handoff
+
+**Depends on:** G6.
+
+- [ ] **T27 — Run full deterministic acceptance and quality review.**
+  - Work: trace every P0 FR and PRD §10 scenario plus DESIGN §12/RULES §9 to actual test/check results. Exercise all terminal states, exact labels/hrefs, directed cycles, true backtracking, alternative shorter path, limits, reconnection and ownership.
+  - Acceptance: all applicable deterministic acceptance checks, TypeScript, lint, formatting, tests and production build pass; no fake or mocked UI substituted for required integration.
+  - Verify: record real command results and any manual checks. Fix blocking defects; no approval-by-screenshot.
+
+- [ ] **T28 — Verify 100,000-node fixture and bounded UI.**
+  - Depends on T27. Generate deterministic deep chain and broad/bounded stress fixtures; run up to 100,000 distinct nodes, validate exact counts/order/path, cancellation and memory ceiling behavior. Use paged/virtualized inspection, no full graph rendering. Test failure when a configured operational cap applies.
+  - Acceptance: controlled algorithm completes full supported deep-chain budget without JS stack overflow, and appropriate broad fixture demonstrates bounded inspection/resources. Measure actual memory/time/responsiveness and record constraints. If limits prevent required fixture acceptance, document blocker and review safe adjustments; do not silently reclassify a capped run as a 100k pass.
+  - Verify: no live requests from stress tests; measured benchmark, cancellation test and UI/pagination checks. Re-run relevant gates after fixes.
+
+- [ ] **T29 — Conduct compliant small live Wikipedia smoke test.**
+  - Depends on T13, T27–T28. Recheck current access requirements and approved limits/contact before enabling live search. Use bounded Film → Marvel Comics and optionally a small known route to inspect actual retrieved evidence; enforce all scheduler, cache, request/time caps. If a safe live test is unavailable, document the blocker and do not bypass controls.
+  - Acceptance: actual live data provenance, ordered options and click evidence validated where available; truthful Found, limit, exhausted or incomplete outcome according to rules. No specific route, target hit or 100,000 live requests required; distinguish fixture/cached data.
+  - Verify: record test source/destination, settings, data source, outcome, observed counts, request totals, duration and evidence; do not present estimates as measured. No unnecessary article crawl.
+
+- [ ] **T30 — Prepare local release and owner handoff.**
+  - Depends on T27–T29. Serve built frontend + same-origin API from Express, test clean setup and local launch with documented prerequisites/environment/commands; include user guide, limitations, cache/run lifespan, responsible access and attribution/license information. Review security/dependency risks and clean diffs. Keep local binding unless separately approved.
+  - Acceptance: owner can reproduce local app, enter both URLs, inspect live/fixture result distinctions, observe real traversal, use both result views and cancel safely. Required quality gates and release criteria verified; all known limitations identified.
+  - Verify: clean build/install/run smoke where practicable, final regression suite, owner review checklist, updated TASKS and MEMORY. Do not claim public deployment or production readiness beyond verified local MVP.
+
+**G7:** successful verified local MVP, with all P0 acceptance criteria passed, measured 100k controlled test and permitted live smoke documented, no unresolved blocking defect. If any required gate is blocked, distinguish reviewable prototype from finished MVP. Public hosting requires separate owner approval and deployment/security/capacity policy review.
+
+## 11. Acceptance traceability
+
+This table indexes the primary tasks; full underlying acceptance lists remain authoritative. T27 verifies all P0 requirements collectively.
+
+| Requirement | Primary implementation/verification tasks |
+|---|---|
+| FR-01 — require both valid URLs | T03, T09, T16, T19, T27 |
+| FR-02 — canonical identity/redirects | T04, T05, T09, T12, T27 |
+| FR-03 — ordered content retrieval and link evidence | T10–T12, T07, T21–T22, T29 |
+| FR-04 — exclude ineligible hyperlinks | T09–T10, T27, T29 |
+| FR-05 — strict ordered DFS with backtracking | T05, T07–T08, T25, T27–T28 |
+| FR-06 — unique visited pages, cycles and parents | T05, T07–T08, T21, T28 |
+| FR-07 — first found, budget and zero-click | T05–T08, T15, T22, T27 |
+| FR-08 — exact separate click hierarchy | T07, T16, T22, T27, T29 |
+| FR-09 — live truthful metrics | T07, T15, T17–T18, T20, T25 |
+| FR-10 — controls and cancellation | T06, T15–T16, T19–T20, T27–T28 |
+| FR-11 — honest terminal status | T06–T08, T18, T20, T22, T26–T29 |
+| FR-12 — bounded exploration tree, counts, actual return history | T07, T14, T16–T18, T21, T24–T28 |
+| Architecture operational/safety constraints | T09–T18, T27–T30 |
+| Design adaptive theme, vertical layout, animations | T21–T26, T27 |
+| Rules continuous quality and agent discipline | All tasks; final review T27–T30 |
+
+## 12. Progress tracker
+
+Only T01–T30 count as implementation tasks. Current totals (approved planning baseline):
+
+| Status | Count |
+|---|---:|
+| Completed | 18 |
+| In progress | 0 |
+| Blocked | 0 |
+| Pending | 12 |
+| Total | 30 |
+
+Use the individual task checkboxes as the source of progress. Keep this summary synchronized. Planning work remains separately tracked under M0. The initial implementation baseline was 0/30 before T01 began.
+
+For each completed or blocked task, record:
+
+- Task ID and date.
+- Status and relevant changed files.
+- Actual test/check command(s) and observed outcomes; explicitly note unavailable checks.
+- Acceptance evidence, important decisions/deviations and any remaining risks.
+- Next approved task or blocker requiring owner input.
+
+Save meaningful history in MEMORY.md (rather than duplicating every log here). Never prefill a passing result from an example.
+
+## 13. Post-MVP backlog — not authorized
+
+Do not implement these as part of P0. Require owner approval, updated product/design/architecture rules and separate acceptance tasks if chosen later.
+
+| Candidate | Scope |
+|---|---|
+| P1 (FR-13) | Optional source-only exploration/1,000-article report |
+| P1 (FR-14) | Additional interactive exploration and pause/resume, advanced event filtering |
+| P1 (FR-15) | Machine-readable result export |
+| P2 (FR-16) | Explicit separate BFS comparison mode |
+| Future deployment | Public hosting only after shared-capacity, safety, privacy, security and access/attribution review |
+| Future persistence | Consider alternative storage only after measured need and approval |
+
+## 14. Approved roadmap decisions and change control
+
+The project owner explicitly approved the algorithm-first approach, 30 implementation tasks, local-first release and review after every milestone.
+
+| Decision | Approved baseline |
+|---|---|
+| Build sequence | Algorithm-first, controlled fixtures before live-provider integration and UI |
+| Delivery milestones | Eight milestones including planning, with 30 implementation tasks and explicit quality gates |
+| Review cadence | Review each verified milestone with the owner before moving on, including demonstrations, acceptance evidence, actual test results, blockers and next steps. No separate approval for routine tasks; major changes require approval. |
+| Initial release | Local-first MVP; no public deployment in these tasks (already required by baselines) |
+
+This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18 on 2026-12-19; G0 and G4 are recorded as passed. T01–T18 are verified complete. T19+ remain unauthorized and pending. Exact dependency versions, extraction selectors and compliant operational settings are implementation-time verification items; document them in MEMORY.md when actually verified. If a material change is proposed, update the affected documents after owner approval and preserve pending/blocked status honestly.

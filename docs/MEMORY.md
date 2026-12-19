@@ -1,0 +1,205 @@
+# WikiPath — Development Memory
+
+| Field | Value |
+|---|---|
+| Document | MEMORY.md |
+| Version | 1.0 |
+| Status | Active implementation handoff |
+| Current workspace | `/Users/akashvikaswakade/Desktop/DFS-Wikipidia-Scrapper` |
+| Last updated | 2026-12-19 |
+
+## Current snapshot
+
+- G0 passed on 2026-12-19. The owner first authorized T01–T08, then explicitly authorized T09–T18 on 2026-12-19. Current authorization ends after T18; do not implement the frontend (T19+) yet.
+- Planning baselines reviewed in this workspace: PRD v1.2; ARCHITECTURE, DESIGN, RULES and TASKS v1.0; root AGENTS.md v1.0. No material scope or architecture conflict found. TASKS and this file now record the authorization.
+- Implementation progress: T01–T18 complete; T19–T30 pending. G1–G4 passed; Module 2 is complete. Live Wikipedia access remains disabled.
+- The connected Git repository is `origin` on `main`; the remote currently contains only the initial README commit. The owner authorized pushing the completed Module 2 code. No commit or push has been made yet.
+- Current status: stop after Module 2 as instructed. T19 is the next roadmap task but is not authorized. Push the completed, reviewed Module 2 commit to the connected `origin/main`; the configured operator email is still outstanding, so live requests remain disabled.
+
+## Verified task log
+
+### T09 — Validate inputs and resolve canonical articles (complete, 2026-12-19)
+
+- Added shared HTTPS English Wikipedia `/wiki/` URL validation and independent backend parsing. Resolution requests use only the fixed read-only Action API endpoint, validate MediaWiki response structure, require main-namespace page identities, preserve normalized/redirect chains and distinguish missing pages, invalid input, API failures and temporary outages. Fragments are ignored; only known tracking query parameters are accepted.
+- Tests use mocked API responses only. Updated DFS test input helper to supply approved article URLs while preserving fixture provider semantics; redirect evidence now retains case normalization.
+- Commands/results: `npx vitest run backend/test/article-resolver.test.ts backend/test/dfs.test.ts shared/test/contracts.test.ts` — 3 files / 39 tests passed; `npm run format:check`, `npm run lint`, `npm run typecheck` — passed. Full suite was also run before fixes and failed due the two issues noted above; the focused relevant suites passed after fixes. Build not run for this task.
+- No live Wikipedia request was made; live access remains disabled pending T13 policy/contact verification. Contact email is still outstanding.
+- Changed files: `shared/src/index.ts`, `shared/test/contracts.test.ts`, `backend/src/services/article-resolver.ts`, `backend/test/article-resolver.test.ts`, `backend/test/dfs.test.ts`.
+- Next: T10 — ordered HTML extraction with deterministic fixtures.
+
+### T10 — Implement article-content link extraction (complete, 2026-12-19)
+
+- Added Cheerio 1.2.0 pinned in the backend workspace and a parser that scans `.mw-parser-output` in DOM order. It excludes known reference/navigation/site elements, red links, external/unsafe URLs, known non-main namespaces, same-article links and duplicate targets while preserving the first original href, safe click URL, actual anchor/ARIA label, preceding heading context and unresolved target status. Eligible content tables remain included. Missing article markup yields partial extraction with an unknown option count.
+- Deterministic HTML tests cover ordering, table inclusion, excluded elements, fragment/underscore duplicates, main-namespace colon titles, missing labels and partial markup.
+- Commands/results: `npx vitest run backend/test/article-link-extractor.test.ts backend/test/article-resolver.test.ts backend/test/dfs.test.ts shared/test/contracts.test.ts` — 4 files / 44 tests passed; `npm run lint` and `npm run typecheck` — passed. Formatting was applied to changed source/test files. Global format/build not run for this task.
+- No live calls. `npm install` added the pinned parser; npm reported 4 moderate audit findings and one transitive package deprecation. These were install output, not investigated as this task does not require audit remediation; follow up if the dependency policy requires it.
+- Changed files: `backend/package.json`, `package-lock.json`, `backend/src/services/article-link-extractor.ts`, `backend/test/article-link-extractor.test.ts`.
+- Next: T11 — global scheduler/cache and request safety.
+
+### T11 — Implement global request scheduler and cache (complete, 2026-12-19)
+
+- Added one serial Wikipedia API scheduler that permits only fixed-endpoint GET requests, requires a WikiPath User-Agent containing an operator email when enabled, applies global minimum pacing, per-run request/time caps, request timeout, streaming response byte cap, bounded retries with exponential backoff and Retry-After/maxlag handling, abort propagation and a bounded LRU/TTL response cache. The exported default singleton is explicitly disabled; no credentials or contact are configured.
+- Tests use mocked fetch/wait/clock and cover serialized calls, cache hit and expiry, pacing, fixed endpoint, User-Agent, request caps, Retry-After/maxlag, oversized bodies, and cancellation in queue and in flight.
+- Commands/results: `npx vitest run backend/test/wikipedia-request-scheduler.test.ts backend/test/article-resolver.test.ts` — 2 files / 22 tests passed; `npm run format:check`, `npm run lint`, `npm run typecheck` — passed.
+- No live calls. Until T13 validates settings/contact, live request creation remains disabled.
+- Changed files: `backend/src/services/wikipedia-request-scheduler.ts`, `backend/test/wikipedia-request-scheduler.test.ts`.
+- Next: T12 — compose existing resolver, extractor and scheduler as a GraphProvider.
+
+### T12 — Integrate MediaWikiProvider (complete, 2026-12-19)
+
+- Added a GraphProvider using the existing resolver, request scheduler and ordered extractor. It performs rendered `action=parse` reads by resolved page ID, verifies the returned page ID, records revision/retrieval evidence, returns partial extraction honestly and preserves live-versus-cached provider provenance and request/cache metadata. DFS behavior and shared provider contracts are reused; no fixture fallback exists in this provider.
+- Integration tests drive the existing DFS through mocked query/parse API responses and assert a real first-discovered path, exact labels/hrefs/context/redirect evidence, request counts, cached provenance and unknown option counts for absent content markup.
+- Commands/results: `npx vitest run backend/test/mediawiki-provider.test.ts backend/test/dfs.test.ts` — 2 files / 21 tests passed; `npm run format:check`, `npm run lint`, `npm run typecheck` — passed.
+- No live calls. The default scheduler remains disabled.
+- Changed files: `backend/src/providers/mediawiki-provider.ts`, `backend/test/mediawiki-provider.test.ts`.
+- Next: T13 — review Wikimedia access rules, configure contact and validate conservative live settings; present the G3 gate before starting T14.
+
+### T13 — Validate live-operation configuration before real requests (complete, 2026-12-19)
+
+- Reviewed current official Wikimedia API etiquette, API usage guidelines, User-Agent policy, Terms of Use and English Wikipedia `robots.txt` on 2026-12-19. The controls implement serial GETs to the documented Action API, a descriptive `WikiPathBot` User-Agent with an operator contact, one global paced scheduler, caching, `maxlag=5`, bounded exponential retry and honoring Retry-After; proxy 503s without a Retry-After header are not retried. The reviewed policy requires honoring throttling, avoiding harmful concurrent traffic, current operator contact and applicable content licenses; attribution will use the recorded article title and source link, with revision evidence retained.
+- Validated conservative settings: 100 requests/run, 15 s request timeout, 1 s minimum interval, 180 s run cap, 5 MB response cap, two retries with 5 s base delay, five-minute cache TTL, 32-entry/10 MB cache. Configuration accepts an explicit live flag and refuses live mode without a syntactically valid contact. `.env.example` keeps live mode false and contact empty.
+- The actual project email has not been provided. This is recorded as a live-access blocker, not a bypass: no live call was made, and no live use is enabled. The provider and safety controls passed mock-based verification; M7 remains the place for any compliant small live smoke after contact is supplied.
+- Commands/results: `npx vitest run backend/test/wikipedia-config.test.ts backend/test/wikipedia-request-scheduler.test.ts backend/test/mediawiki-provider.test.ts` — 3 files / 13 tests passed; full M3 gate `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (9 files / 62 tests) and `npm run build` — all passed.
+- Policy sources reviewed: [API Etiquette](https://www.mediawiki.org/wiki/API:Etiquette), [API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines), [User-Agent Policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy/en), [Terms of Use](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use/en), and [English Wikipedia robots.txt](https://en.wikipedia.org/robots.txt). The wildcard robots group disallows `/w/`; this implementation uses the documented Action API endpoint rather than crawling rendered article URLs, with the reviewed API usage guidance and conservative caps applied. No high-scale crawl is authorized or performed.
+- G3 review: **passed 2026-12-19**. Mocked provider integration and all safety checks passed; no live request was required for this gate. Live mode remains disabled pending the project contact.
+- Changed files: `backend/src/services/wikipedia-request-scheduler.ts`, `backend/src/services/wikipedia-config.ts`, `backend/test/wikipedia-request-scheduler.test.ts`, `backend/test/wikipedia-config.test.ts`, `backend/test/mediawiki-provider.test.ts`, `.env.example`.
+- Next: T14 — bounded in-memory run storage and stable paged reads.
+
+### T14 — Implement in-memory run store and retention (complete, 2026-12-19)
+
+- Added bounded in-memory job/evidence storage with 20-job, 8 MB/record, 32 MB total and one-hour terminal retention defaults. Active records are not evicted or expired; expired runs return an explicit error. Event appends require consecutive validated sequence numbers and reject new evidence before exceeding limits, preserving the prior coherent prefix. Terminal result save is immutable; source/result evidence is cloned at store boundaries.
+- Added owner isolation, total byte accounting, bounded 200-item pages and HMAC-protected opaque cursors bound to job/collection/node. Ordered node, event, option and exact-path step pages read only stored data. A bounded expired-ID set distinguishes recently expired runs from unknown IDs.
+- Tests cover owner isolation, exact terminal result/event retention, stable node/option pages, invalid/cross-collection cursors, storage overflow partial event retention, active-job capacity and terminal expiry.
+- Commands/results: `npx vitest run backend/test/in-memory-run-store.test.ts` — 1 file / 6 tests passed; `npm run lint` and `npm run typecheck` — passed. Formatting applied to changed files; build deferred to M4 gate.
+- No external requests; volatile in-memory state is expected to clear on process restart.
+- Changed files: `backend/src/services/in-memory-run-store.ts`, `backend/test/in-memory-run-store.test.ts`.
+- Next: T15 — lifecycle manager, cancellation, provider selection and authoritative event publication.
+
+### T15 — Implement search manager and lifecycle (complete, 2026-12-19)
+
+- Added a manager that validates required inputs, chooses the fixture provider by default or a contact-validated live provider, creates an opaque owner-bound job, enforces one active live run, launches the existing DFS, applies runtime limits and writes each actual event into the store before publishing it. Failed event persistence stops the DFS as incomplete. It supports idempotent owner-checked cancellation and bounded active subscribers; terminal results are committed through the store and late updates cannot mutate them.
+- Extended the DFS event callback with a storage refusal signal so it stops promptly and reports a partial incomplete run instead of continuing after evidence cannot be retained.
+- Tests cover default fixture path/events/counters, invalid input before allocation, live-disabled behavior, single-live-run guard, owner-checked/idempotent cancellation, subscriber bounds and storage-overflow incomplete behavior. Existing 5,000-node DFS acceptance test still passes.
+- Commands/results: `npx vitest run backend/test/search-manager.test.ts backend/test/in-memory-run-store.test.ts backend/test/dfs.test.ts` — 3 files / 31 tests passed; `npm run lint` and `npm run typecheck` — passed. Formatting applied; build deferred to G4.
+- No live calls. The default configuration remains disabled without the project email.
+- Changed files: `backend/src/services/search-manager.ts`, `backend/src/services/in-memory-run-store.ts`, `backend/src/algorithms/dfs.ts`, `backend/test/search-manager.test.ts`, `backend/test/in-memory-run-store.test.ts`, `backend/test/dfs.test.ts`.
+- Next: T16 — documented REST lifecycle and bounded inspection endpoints with anonymous session ownership and same-origin checks.
+
+### T16 — Implement validated REST API (complete, 2026-12-19)
+
+- Added runtime schemas for the start request, opaque UUID job IDs and bounded page queries. Implemented session initialization, POST start/cancel, GET summary/tree/options/history/path endpoints and structured errors. Reads are owner-bound and return only stored bounded pages; a verified path is separate from the tree and path-unavailable is explicit.
+- Added signed, HttpOnly, SameSite=Strict in-memory local session cookies with one-hour expiry and bounded session count. Mutations require a matching `Origin`, local Host and non-cross-site fetch metadata. JSON request bodies cap at 8 KB. The API has no arbitrary URL-fetch route and binds to localhost by default.
+- Supertest coverage verifies fixture lifecycle/paged results, cookie flags, cross-session isolation, cross-origin and missing-Origin rejections, validation, invalid/unknown/expired IDs, path-unavailable behavior, page limits, malformed/oversized bodies and cancellation with retained partial history.
+- Commands/results: `npx vitest run backend/test/run-api.test.ts` — 1 file / 6 tests passed; `npm run lint` and `npm run typecheck` — passed. Build deferred to G4.
+- No live calls. The browser must first GET `/api/session`, then use same-origin requests; a real project contact is still required before selecting live mode.
+- Changed files: `shared/src/index.ts`, `backend/src/services/in-memory-run-store.ts`, `backend/src/services/search-manager.ts`, `backend/src/services/local-session-manager.ts`, `backend/src/routes/run-routes.ts`, `backend/src/app.ts`, `backend/test/run-api.test.ts`.
+- Next: T17 — SSE IDs/replay, bounded subscriber handling and terminal synchronization.
+
+### T17 — Implement reliable SSE stream (complete, 2026-12-19)
+
+- Implemented session-owned SSE subscriptions with a summary snapshot, ordered event IDs, `Last-Event-ID` replay, gap/future-ID sync hints, terminal closure, heartbeat, disconnect cleanup and bounded per-client frames/bytes. Large event frames return a history sync hint; they do not cancel or alter the traversal.
+- Commands/results: `npx prettier --check backend/test/sse.test.ts` and `npx eslint backend/test/sse.test.ts` — passed; `npm run typecheck` — passed; `npx vitest run backend/test/sse.test.ts backend/test/run-api.test.ts backend/test/search-manager.test.ts` — 3 files / 15 tests passed. An initial `npx tsc -b` invocation was inapplicable because this workspace has no root tsconfig; the configured workspace typecheck passed.
+- Deterministic tests cover ordered replay and terminal closure, oversized replay sync, oversized event sync without cancellation, malformed replay IDs and session isolation. No live calls.
+- Changed files: `backend/src/routes/run-routes.ts`, `backend/src/services/in-memory-run-store.ts`, `backend/src/services/search-manager.ts`, `backend/test/sse.test.ts`.
+- Next: T18 — fixture-backed REST/SSE end-to-end verification and G4.
+
+### T18 — Verify backend end-to-end with fixtures (complete, 2026-12-19)
+
+- Expanded the fixture-backed REST lifecycle test to verify stored tree child counts, paged options/history, actual `branch_returned` evidence, the exact observed path label and SSE terminal/progress events. Added REST/SSE coverage for partial incomplete retrieval failure and asserted the article-budget terminal state. Existing REST cancellation test verifies retained partial history.
+- Added backend usage instructions to README: session cookie and same-origin requirements, run/results endpoints, SSE replay, cancellation, fixture provider default, and live configuration gate/limits. Live requests stayed disabled; no project contact has been provided.
+- **G4 review passed.** Commands/results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` — 13 files / 85 tests passed; `npm run build` — frontend, backend and shared builds passed. The HTTP integration tests used local sockets; tests made no external network calls.
+- Changed files: `backend/test/run-api.test.ts`, `README.md`, `docs/TASKS.md`, `docs/MEMORY.md`.
+- Module 2 ends here. T19+ is not authorized. The owner authorized pushing Module 2 to the connected GitHub repository; review staged changes and push without force.
+
+### T01 — Initialize the workspace and toolchain (complete, 2026-12-19)
+
+- Added root npm workspace and frontend, backend and shared package manifests; generated `package-lock.json` (no Git repository is present, so no commit was made).
+- Added strict shared TypeScript base, React/Vite frontend scaffold, Express localhost API scaffold, Vite same-origin `/api` proxy, `.gitignore`, `.env.example` and setup README.
+- Exact direct versions pinned in manifests: Node `>=24 <25`, npm `>=11 <12`, TypeScript `5.9.3`, React/React DOM `19.3.1`, Vite `7.3.8`, Express `5.1.0`, Zod `4.6.7`, npm workspaces.
+- Commands and observed results:
+  - `npm install` — passed; generated lockfile. Install reports one low-severity transitive `esbuild` advisory affecting Windows dev-server use (`<0.28.1`); no high/critical findings remained after compatible dependency updates.
+  - `npm ls --depth=0` — passed before final version alignment; `npm ls vite zod vitest concurrently --depth=0` — passed after alignment and showed one Vite `7.3.8` version.
+  - `npm run dev` — frontend and backend both started on `127.0.0.1` (`5173` and `3001`).
+  - `curl -fsS http://127.0.0.1:3001/api/health` — returned `{"status":"ok"}`.
+  - `curl -fsS http://127.0.0.1:5173/` — returned the Vite-served HTML page.
+- A first build attempt exposed duplicate Vite versions (7.2.2 and 7.3.8); corrected frontend pins and regenerated lockfile. Re-run build under T02 after quality configuration is in place.
+- The default sandbox disallows local socket binds; server smoke was run with approved escalated local execution. No external Wikipedia requests occurred.
+- Changed files: root `package.json`, `package-lock.json`, `tsconfig.base.json`, `eslint.config.js`, `.prettierrc.json`, `.gitignore`, `.env.example`, `README.md`; package manifests and TS configs under `frontend/`, `backend/`, `shared/`; frontend `index.html`, Vite config, `src/main.tsx`, `src/style.css`; backend `src/server.ts`.
+- Next: T02. Keep API loopback-only; Module 1 authorization does not authorize live provider requests.
+
+### T02 — Establish strict code quality and test infrastructure (complete, 2026-12-19)
+
+- Added strict TypeScript workspace checks, ESLint flat config, Prettier formatting/check, Vitest, Supertest health-route coverage, Playwright Chromium config and a browser smoke test. Added a fixture directory and explicit synthetic-fixture note.
+- Commands and observed results:
+  - `npm run format:check` — passed.
+  - `npm run lint` — passed.
+  - `npm run typecheck` — passed for frontend, backend and shared packages.
+  - `npm test` — passed, 1 test file / 1 test.
+  - `npm run build` — passed for frontend, backend and shared packages; Vite produced the frontend bundle.
+  - `npm run test:e2e:install` — installed Playwright Chromium.
+  - `npm run test:e2e` — passed, 1 browser smoke test.
+- Supertest and Playwright require local sockets; these checks were run with approved escalated local execution. The Playwright config uses a local Vite web server, not a public endpoint.
+- Initial checks found and fixed two setup issues before acceptance: shared package had no initial TypeScript input, and Vitest was collecting Playwright specs. A minimal shared module and explicit e2e exclusion resolved them.
+- Current `npm audit` result after security-fixed compatible updates: one low-severity transitive `esbuild` advisory limited to dev-server usage on Windows; no high or critical findings. The project is running on macOS; keep this issue visible and reassess on future toolchain updates.
+- Changed files: root quality configs and scripts, `backend/src/app.ts`, `backend/test/health.test.ts`, `tests/e2e/smoke.spec.ts`, `tests/fixtures/README.md`, `.prettierignore`.
+- Next: T03 — define shared schemas, types and configurable budget/operational settings. G1 remains open.
+
+### T03 — Define shared domain contracts and settings (complete, 2026-12-19)
+
+- Added Zod runtime schemas and inferred types for required source/target inputs and article budgets, identities, nodes, ordered link options, extraction states, metrics, traversal events, job/terminal states, exact path/unavailable path, paged payloads and API errors.
+- Added budget constants (1–100,000, default 1,000). Operational safety settings are explicitly marked provisional and live access remains disabled; no policy validation or live-use approval is implied.
+- Added schema boundary tests for required inputs, default/max budget, invalid numeric bounds, provisional live-disabled settings, discriminated event validation, nullable option count and path click count.
+- Changed files: `shared/src/index.ts`, `shared/test/contracts.test.ts`.
+- Commands and observed results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (2 files / 6 tests) and `npm run build` — all passed.
+- G1 passed: local workspace, quality checks, shared contracts and reproducible setup are in place. T04 is next; work remains bounded by the owner’s T01–T08 authorization.
+
+### T04 — Define GraphProvider and FixtureProvider (complete, 2026-12-19)
+
+- Added provider contracts independent of React/Express and a deterministic FixtureProvider with canonical IDs, title/URL aliases, ordered outgoing options, explicit fixture provenance, classified provider errors, optional delays and AbortSignal-aware waits.
+- Added a small synthetic graph with two source branches, a dead-end branch and a target branch; fixtures preserve insertion order and reject option order/source mismatches rather than sorting.
+- Added tests for alias identity, exact option order and labels, missing-page versus temporary retrieval classification, and cancellation during delayed fixture retrieval.
+- Commands and observed results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (3 files / 10 tests) and `npm run build` — all passed.
+- No network provider or live Wikipedia access was added. Next: T05 iterative DFS.
+- Changed files: `backend/src/providers/graph-provider.ts`, `backend/src/providers/fixture-provider.ts`, `backend/src/providers/fixtures.ts`, `backend/test/fixture-provider.test.ts`.
+
+### T05 — Implement strict iterative DFS (complete, 2026-12-19)
+
+- Added an explicit stack-frame DFS using canonical page IDs, first-visit parent/incoming-option evidence and observed option order. Traversal stops immediately at first target entry and never sorts or target-prioritizes options.
+- Added test coverage for a longer first route before a shorter alternative, later direct target link, directed cycle, source-equals-target with zero expansion and target on the final allowed visit.
+- Commands and observed results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (4 files / 15 tests) and `npm run build` — all passed.
+- DFS remains provider-driven and fixture-only; no network calls. Next: T06 lifecycle and honest terminal behavior.
+- Changed files: `backend/src/algorithms/dfs.ts`, `backend/test/dfs.test.ts`.
+
+### T06 — Implement honest terminal states and lifecycle hooks (complete, 2026-12-19)
+
+- Added terminal handling for found, limit reached, search exhausted, incomplete, cancelled and invalid input. Runtime caps return incomplete with retained partial records; failed fetch/parse data never becomes an exhausted branch. Target-on-final-visit is already covered and remains successful.
+- Added AbortSignal propagation through provider waits and DFS boundaries, periodic event-loop yielding, positive yield-interval/duration validation and immutable terminal commit behavior. Ancestor/current node statuses now distinguish the active branch.
+- Added deterministic tests for exhausted, limit-reached, failed retrieval, pre-aborted run, cancellation during provider wait and runtime cap outcomes.
+- Commands and observed results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (4 files / 21 tests) and `npm run build` — all passed.
+- No live calls. Next: T07 evidence model and path verification.
+- Changed files: `backend/src/algorithms/dfs.ts`, `backend/test/dfs.test.ts`.
+
+### T07 — Record exploration and reconstruct exact path (complete, 2026-12-19)
+
+- Added retained first-visit nodes/parent links, ordered outgoing options and statuses, nullable/partial extraction counts, visit order, monotonic traversal events, normal and failed branch returns, and distinct counters for visits, extracted/examined options, backtracks, failures, provider request/cache metadata and path clicks.
+- Path reconstruction follows recorded incoming option IDs and validates each parent/child transition against the observed option target/status. It preserves the observed label, original href, safe URL, context, canonical destination and redirect chain. A non-Found result has no navigation path.
+- Added evidence tests for five observed options versus two tree children, partial extraction, exact label/href/context/redirect path, separate request/visit/option metrics, ordered return history and a path without abandoned branches/backtracking.
+- Provider operations now return explicit request/cache metadata; FixtureProvider reports zero network requests and zero cache hits.
+- Commands and observed results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (4 files / 26 tests) and `npm run build` — all passed.
+- No live requests. Next: T08 acceptance review.
+- Changed files: `backend/src/providers/graph-provider.ts`, `backend/src/providers/fixture-provider.ts`, `backend/src/algorithms/dfs.ts`, `backend/test/fixture-provider.test.ts`, `backend/test/dfs.test.ts`.
+
+### T08 — Complete deterministic DFS acceptance suite (complete, 2026-12-19)
+
+- Expanded the deterministic suite across all algorithm-level scenarios in PRD §10: zero-click, direct target, strict ordering, longer first route, later direct target, cycles/duplicate canonical IDs, redirect aliases, exact observed click evidence, separate option/child counts, backtracking history, final-budget target, limit, exhaustive search, incomplete fetch/partial extraction, cancellation, resource cap, invalid source/destination and committed terminal state.
+- Added a 5,000-article deep-chain preflight proving the iterative implementation completes without recursive call-stack traversal. The full 100,000-node fixture remains assigned to M7/T28.
+- Commands and observed results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (4 files / 29 tests) and `npm run build` — all passed.
+- G2 demonstration command: `node --import tsx --input-type=module -e "...runDepthFirstSearch(new FixtureProvider(backtrackingFixture), ...)"` — actual output: Found; visits `[1,2,4,3,5]`; normal returns `4→2`, `2→1`; exact path is Source → Second branch → Destination with 2 clicks. The abandoned first branch is excluded from the click path. Fixture output is synthetic and not a live Wikipedia route.
+- G2 passed 2026-12-19. T01–T08 are complete. Stop here: T09 and subsequent provider/network work require the owner's instruction to begin the next module. No Wikipedia network request was made.
+- Changed files: `backend/test/dfs.test.ts`, root `AGENTS.md`, `docs/TASKS.md`, `docs/MEMORY.md`.
+
+## Decisions and constraints
+
+- Keep the approved fixture-first algorithm sequence and the existing module boundaries.
+- No public deployment, live API calls, persistent database, or work beyond T08 without owner instruction.
+- The only known dependency audit item after T01 is the low Windows-specific transitive esbuild advisory noted above; reassess after T02 dependency changes.

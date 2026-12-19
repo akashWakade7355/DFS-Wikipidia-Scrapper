@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from 'vitest';
+import { FixtureProvider } from '../src/providers/fixture-provider.js';
+import { backtrackingFixture } from '../src/providers/fixtures.js';
+import type { GraphProvider } from '../src/providers/graph-provider.js';
+import { InMemoryRunStore } from '../src/services/in-memory-run-store.js';
+import {
+  SearchManager,
+  SearchManagerError,
+} from '../src/services/search-manager.js';
+
+const input = {
+  sourceUrl: 'https://en.wikipedia.org/wiki/Source',
+  targetUrl: 'https://en.wikipedia.org/wiki/Destination',
+  maxArticles: 5,
+};
+
+function delayedLiveProvider(): GraphProvider {
+  const fixture = new FixtureProvider(backtrackingFixture, {
+    resolveDelayMs: 30,
+  });
+  return {
+    kind: 'live',
+    resolveArticle: (reference, signal) =>
+      fixture.resolveArticle(reference, signal),
+    getOutgoingOptions: (article, signal) =>
+      fixture.getOutgoingOptions(article, signal),
+  };
+}
+
+describe('SearchManager', () => {
+  it('runs the shared DFS against a fixture and publishes stored events in order', async () => {
+    const manager = new SearchManager();
+    const handle = manager.start(input, 'session-a');
+    const observed: number[] = [];
+    const unsubscribe = manager.subscribe(
+      handle.job.jobId,
+      'session-a',
+      (event) => {
+        observed.push(event.sequence);
+      },
+    );
+
+    const result = await handle.completion;
+    unsubscribe();
+    const snapshot = manager.get(handle.job.jobId, 'session-a');
+    expect(result.status).toBe('found');
+    expect(snapshot.job.state).toBe('found');
+    expect(snapshot.job.providerKind).toBe('fixture');
+    expect(snapshot.job.metrics.uniqueVisits).toBe(5);
+    expect(result.path?.pathClickCount).toBe(2);
+    expect(observed).toEqual(snapshot.events.map((event) => event.sequence));
+    expect(snapshot.events.at(-1)?.kind).toBe('run_finished');
+  });
+
+  it('validates inputs before allocating a run and rejects live mode when disabled', () => {
+    const store = new InMemoryRunStore();
+    const manager = new SearchManager({ store });
+    expect(() =>
+      manager.start({ sourceUrl: input.sourceUrl }, 'session-a'),
+    ).toThrow(SearchManagerError);
+    expect(() => manager.start(input, 'session-a', 'live')).toThrowError(
+      expect.objectContaining({ code: 'provider_unavailable' }),
+    );
+    expect(store.size).toBe(0);
+  });
+
+  it('allows only one active live run and cancellation is idempotent and owner-checked', async () => {
+    const manager = new SearchManager({
+      liveEnabled: true,
+      liveSettingsStatus: 'validated',
+      createLiveProvider: () => delayedLiveProvider(),
+    });
+    const handle = manager.start(input, 'owner-a', 'live');
+    expect(() => manager.start(input, 'owner-a', 'live')).toThrowError(
+      expect.objectContaining({ code: 'active_job_exists' }),
+    );
+    expect(() => manager.cancel(handle.job.jobId, 'owner-b')).toThrowError(
+      expect.objectContaining({ code: 'forbidden' }),
+    );
+    expect(manager.cancel(handle.job.jobId, 'owner-a')).toBe(true);
+    expect(manager.cancel(handle.job.jobId, 'owner-a')).toBe(true);
+    const result = await handle.completion;
+    expect(result.status).toBe('cancelled');
+    expect(manager.get(handle.job.jobId, 'owner-a').job.state).toBe(
+      'cancelled',
+    );
+    expect(manager.cancel(handle.job.jobId, 'owner-a')).toBe(false);
+  });
+
+  it('stops as incomplete when evidence storage refuses progress records', async () => {
+    const manager = new SearchManager({
+      store: new InMemoryRunStore({
+        maxRecordBytes: 2_400,
+        maxTotalBytes: 5_000,
+      }),
+    });
+    const handle = manager.start(input, 'session-a');
+    const result = await handle.completion;
+    const snapshot = manager.get(handle.job.jobId, 'session-a');
+    expect(result.status).toBe('incomplete');
+    expect(result.path).toBeNull();
+    expect(snapshot.job.state).toBe('incomplete');
+    expect(snapshot.events.length).toBeGreaterThan(0);
+    expect(snapshot.job.resultAvailable).toBe(false);
+  });
+
+  it('caps per-run progress subscribers and releases slots on unsubscribe', async () => {
+    const manager = new SearchManager({
+      maxSubscribersPerJob: 1,
+      createFixtureProvider: () =>
+        new FixtureProvider(backtrackingFixture, { resolveDelayMs: 20 }),
+    });
+    const handle = manager.start(input, 'session-a');
+    const unsubscribe = manager.subscribe(
+      handle.job.jobId,
+      'session-a',
+      vi.fn(),
+    );
+    expect(() =>
+      manager.subscribe(handle.job.jobId, 'session-a', vi.fn()),
+    ).toThrow(SearchManagerError);
+    unsubscribe();
+    expect(() =>
+      manager.subscribe(handle.job.jobId, 'session-a', vi.fn()),
+    ).not.toThrow();
+    await handle.completion;
+  });
+});
