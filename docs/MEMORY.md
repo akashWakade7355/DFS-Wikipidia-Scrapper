@@ -13,8 +13,8 @@
 - G0 passed on 2026-12-19. The owner authorized T01–T08, T09–T18, T19–T22, and T23–T26 on 2026-12-19. Work is complete through T26; stop before T27 unless authorized.
 - Planning baselines reviewed in this workspace: PRD v1.2; ARCHITECTURE, DESIGN, RULES and TASKS v1.0; root AGENTS.md v1.0. No material scope or architecture conflict found. TASKS and this file now record the authorization.
 - Implementation progress: T01–T26 complete; T27–T30 pending. G1–G6 passed; Modules 2–4 are complete. Live Wikipedia is enabled locally through the ignored `.env` using the owner-supplied contact; the contact value is intentionally not recorded here.
-- The connected Git repository is `origin` on `main`; the remote currently contains only the initial README commit. The owner authorized pushing the completed Module 2 code. No commit or push has been made yet.
-- Current status: stop after Module 4 as instructed. T27 is next and is not authorized. No commit or push was made during this task. The frontend remains on Fixture demo by default; Live Wikipedia is an explicit selection and is available because the local contact configuration is present.
+- GitHub `origin/main` now contains the verified Module 2–4 implementation. The Module 3/4 frontend, provider and documentation changes were pushed on 2026-12-20 as commit `0125cd5` (`Complete frontend and visual experience`). The ignored local `.env` was excluded from the commit.
+- Current status: stop after Module 4 as instructed. T27 is next and is not authorized. The frontend remains on Fixture demo by default; Live Wikipedia is an explicit selection and is available because the local contact configuration is present. The code push completed without force; no M7 work has started.
 
 ## Verified task log
 
