@@ -91,6 +91,12 @@ describe('SSE progress stream', () => {
       .expect(200);
     expect(eventIds(resumed.text)).toEqual(ids.filter((id) => id > lastSeen!));
     expect(resumed.text).toContain('event: run_finished');
+    const resumedByQuery = await client
+      .get(`/api/runs/${handle.job.jobId}/events?after=${lastSeen}`)
+      .expect(200);
+    expect(eventIds(resumedByQuery.text)).toEqual(
+      ids.filter((id) => id > lastSeen!),
+    );
   });
 
   it('uses a bounded sync hint when replay is larger than the stream window', async () => {

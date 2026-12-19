@@ -17,7 +17,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.set('trust proxy', false);
   app.get('/api/health', (_request, response) => {
     response.setHeader('Cache-Control', 'no-store');
-    response.json({ status: 'ok' });
+    response.json({ status: 'ok', ...manager.getProviderConfiguration() });
   });
   app.use('/api', createRunRouter(manager, sessions));
 

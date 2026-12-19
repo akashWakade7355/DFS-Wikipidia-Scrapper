@@ -7,6 +7,14 @@ describe('health endpoint', () => {
     const response = await request(app).get('/api/health');
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ status: 'ok' });
+    expect(response.body).toMatchObject({
+      status: 'ok',
+      liveEnabled: false,
+      liveOperationalLimits: {
+        maxRequests: 100,
+        minRequestIntervalMs: 1_000,
+        maxRunDurationMs: 180_000,
+      },
+    });
   });
 });

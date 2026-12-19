@@ -10,11 +10,11 @@
 
 ## Current snapshot
 
-- G0 passed on 2026-12-19. The owner first authorized T01–T08, then explicitly authorized T09–T18 on 2026-12-19. Current authorization ends after T18; do not implement the frontend (T19+) yet.
+- G0 passed on 2026-12-19. The owner authorized T01–T08, T09–T18, T19–T22, and T23–T26 on 2026-12-19. Work is complete through T26; stop before T27 unless authorized.
 - Planning baselines reviewed in this workspace: PRD v1.2; ARCHITECTURE, DESIGN, RULES and TASKS v1.0; root AGENTS.md v1.0. No material scope or architecture conflict found. TASKS and this file now record the authorization.
-- Implementation progress: T01–T18 complete; T19–T30 pending. G1–G4 passed; Module 2 is complete. Live Wikipedia access remains disabled.
+- Implementation progress: T01–T26 complete; T27–T30 pending. G1–G6 passed; Modules 2–4 are complete. Live Wikipedia is enabled locally through the ignored `.env` using the owner-supplied contact; the contact value is intentionally not recorded here.
 - The connected Git repository is `origin` on `main`; the remote currently contains only the initial README commit. The owner authorized pushing the completed Module 2 code. No commit or push has been made yet.
-- Current status: stop after Module 2 as instructed. T19 is the next roadmap task but is not authorized. Push the completed, reviewed Module 2 commit to the connected `origin/main`; the configured operator email is still outstanding, so live requests remain disabled.
+- Current status: stop after Module 4 as instructed. T27 is next and is not authorized. No commit or push was made during this task. The frontend remains on Fixture demo by default; Live Wikipedia is an explicit selection and is available because the local contact configuration is present.
 
 ## Verified task log
 
@@ -111,6 +111,27 @@
 - Changed files: `backend/test/run-api.test.ts`, `README.md`, `docs/TASKS.md`, `docs/MEMORY.md`.
 - Module 2 ends here. T19+ is not authorized. The owner authorized pushing Module 2 to the connected GitHub repository; review staged changes and push without force.
 
+### T19–T22 — Implement Module 3 frontend vertical slice (complete, 2026-12-19)
+
+- Added the working React/Vite UI using Tailwind CSS and React Flow. The initially empty, required source/destination fields and bounded article budget gate Start; Search Again retains values. The frontend explicitly selects the fixture provider because live access remains disabled.
+- Connected same-origin session, REST lifecycle, EventSource progress/replay, sequence-based bounded history catch-up, cancellation, and authoritative run metrics. Updated the local Vite proxy to forward the API Origin/Host expected by backend same-origin checks. Added a sequence-window history API query for replay recovery without invalidating cursors as events append.
+- Added the 100-node canvas window, ordered accessible article list, node/option inspector with bounded option paging, traversal/backtrack history and terminal-state summaries. Added the separate vertical exact route with recorded labels/URLs/context, click count and bounded path paging, including zero-click and unavailable-path states.
+- Updated README setup/usage instructions and added browser integration coverage for URL/budget validation, a fixture-backed route with actual labels, retained form values, zero-click and budget-limited results. API tests cover sequence-based history and SSE query resume.
+- Commands/results: `npm run format:check`, `npm run lint`, `npm run typecheck` — passed; `npm test` — 13 files / 85 tests passed; `npm run test:e2e` — 3 browser tests passed; `npm run build` — frontend, backend and shared builds passed. Build reports the existing Zod annotation notes and a frontend bundle-size warning; no build failure. Local HTTP/browser checks used loopback sockets. No live Wikipedia requests.
+- Changed files: `frontend/package.json`, `frontend/src/main.tsx`, `frontend/src/style.css`, `frontend/vite.config.ts`, `package-lock.json`, `backend/src/routes/run-routes.ts`, `backend/test/run-api.test.ts`, `backend/test/sse.test.ts`, `tests/e2e/smoke.spec.ts`, `README.md`, `docs/TASKS.md`, `docs/MEMORY.md`.
+- **G5 passed 2026-12-19.** The complete fixture-backed frontend/backend flow was demonstrated by Playwright. T23 is next; stop here pending authorization for Module 4.
+
+### T23–T26 — Complete Module 4 visual experience (complete, 2026-12-19)
+
+- Applied adaptive light/dark semantic tokens across controls, nodes, statuses and React Flow defaults. Selected, found, exhausted and failed states retain readable text and distinct labels; theme changes preserve the selected article. Reduced-motion disables animated transitions and automatic follow movement.
+- Refined the bounded React Flow canvas with responsive fitting, focus controls, pan/zoom, manual-pan protection, a smaller desktop minimap hidden on narrow screens, and a keyboard-operable recorded article list. The inspector now selects the visible root when no traversal-progress event exists, so its recorded options load; the fixture's two observed options display as two instead of zero. The separate exact path remains a distinct vertical result and highlights only the discovered route.
+- Mapped recorded backend entry, option and return events into temporary visual cues. Automated checks confirm entry, true child-to-parent return, exact-route highlighting, option counts, dark/light contrast pairs, responsive layout, keyboard selection, and reduced-motion behavior. No DFS algorithm code changed.
+- Enabled an explicit Live Wikipedia selection through the existing backend provider. The backend reads the ignored root `.env` in dev/start commands, exposes live enablement and validated limits through `/api/health`, and uses those same validated live operational limits for the job and DFS instead of provisional values. The owner-supplied contact is configured only in ignored `.env`; it is not included in tracked files or this log. `.env.example` remains live-disabled.
+- Actual live smoke: from the UI, selected Live Wikipedia and searched `https://en.wikipedia.org/wiki/Film` to `https://en.wikipedia.org/wiki/Marvel_Comics` with article budget 1. Both canonical articles resolved; Film content parsed with 456 observed options. The run truthfully ended `limit_reached` after 1 unique visit, 1 option examined and 4 actual network requests (0 cache hits, ~4.0 seconds); it did not claim a route. The reported safeguards were 100 requests maximum/run, 1,000 ms minimum spacing, one active live run, one in-flight request, 15 s/request, 180 s/run, and 5 MB/response. No retries were needed. This is a small provider smoke, not a route verification or bulk crawl.
+- Commands/results: final `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (14 files / 87 tests), `npm run test:e2e` (4 browser tests), `npm run build`, and `git diff --check` — all passed after the final changes. The build emitted existing Zod annotation notices and a frontend bundle warning (529.89 kB minified; threshold 500 kB), but exited successfully.
+- Changed files in this module: `frontend/src/main.tsx`, `frontend/src/style.css`, `frontend/src/traversal-visual-state.ts`, `frontend/test/traversal-visual-state.test.ts`, `tests/e2e/smoke.spec.ts`, `backend/src/app.ts`, `backend/src/services/search-manager.ts`, `backend/package.json`, `backend/test/health.test.ts`, `README.md`, `docs/TASKS.md`, `docs/MEMORY.md`.
+- **G6 passed 2026-12-19.** Known follow-up: M7 full 100,000-node stress and full P0 acceptance/local-release matrix have not been run and remain pending. Stop here; T27 is not authorized.
+
 ### T01 — Initialize the workspace and toolchain (complete, 2026-12-19)
 
 - Added root npm workspace and frontend, backend and shared package manifests; generated `package-lock.json` (no Git repository is present, so no commit was made).
@@ -201,5 +222,5 @@
 ## Decisions and constraints
 
 - Keep the approved fixture-first algorithm sequence and the existing module boundaries.
-- No public deployment, live API calls, persistent database, or work beyond T08 without owner instruction.
+- No public deployment or persistent database. Live API access requires the configured contact, explicit UI selection, and the validated serial request safeguards; the single budget-one smoke above is the only live run recorded in this handoff. Do not proceed beyond T26 without owner instruction.
 - The only known dependency audit item after T01 is the low Windows-specific transitive esbuild advisory noted above; reassess after T02 dependency changes.

@@ -5,6 +5,7 @@ import {
   PROVISIONAL_LIVE_SETTINGS,
   SearchInputSchema,
   SearchMetricsSchema,
+  type OperationalLimits,
   type SearchInput,
   type SearchJob,
   type TraversalEvent,
@@ -74,6 +75,7 @@ export class SearchManager {
   private readonly fixtureLimits;
   private readonly liveEnabled: boolean;
   private readonly liveSettingsStatus: 'validated' | 'provisional_unvalidated';
+  private readonly liveOperationalLimits: OperationalLimits;
   private readonly createFixtureProvider: (runId: string) => GraphProvider;
   private readonly createLiveProvider: (runId: string) => GraphProvider;
   private readonly maxSubscribersPerJob: number;
@@ -89,6 +91,7 @@ export class SearchManager {
     );
     const liveConfiguration = resolveMediaWikiConfiguration();
     this.liveEnabled = options.liveEnabled ?? liveConfiguration.liveEnabled;
+    this.liveOperationalLimits = liveConfiguration.limits;
     this.liveSettingsStatus =
       options.liveSettingsStatus ??
       (this.liveEnabled ? 'validated' : 'provisional_unvalidated');
@@ -137,9 +140,7 @@ export class SearchManager {
         : this.createFixtureProvider(runId);
     const createdAt = this.now().toISOString();
     const operationalLimits =
-      provider === 'live'
-        ? PROVISIONAL_LIVE_SETTINGS.limits
-        : this.fixtureLimits;
+      provider === 'live' ? this.liveOperationalLimits : this.fixtureLimits;
     const job: SearchJob = {
       jobId: runId,
       source: null,
@@ -190,6 +191,16 @@ export class SearchManager {
       });
     this.activeRuns.set(runId, { ownerId, controller, completion });
     return { job: structuredClone(job), completion };
+  }
+
+  getProviderConfiguration(): {
+    liveEnabled: boolean;
+    liveOperationalLimits: OperationalLimits;
+  } {
+    return {
+      liveEnabled: this.liveEnabled,
+      liveOperationalLimits: this.liveOperationalLimits,
+    };
   }
 
   get(jobId: string, ownerId: string): StoredRunSnapshot {
@@ -253,9 +264,7 @@ export class SearchManager {
     controller: AbortController,
   ): Promise<DfsResult> {
     const limits =
-      provider === 'live'
-        ? PROVISIONAL_LIVE_SETTINGS.limits
-        : this.fixtureLimits;
+      provider === 'live' ? this.liveOperationalLimits : this.fixtureLimits;
     const result = await runDepthFirstSearch(providerInstance, input, {
       jobId: runId,
       signal: controller.signal,

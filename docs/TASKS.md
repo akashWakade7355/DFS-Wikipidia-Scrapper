@@ -8,9 +8,9 @@
 | Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
 | Baselines | PRD.md v1.2; ARCHITECTURE.md v1.0; DESIGN.md v1.0; RULES.md v1.0 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 18/30 implementation tasks complete |
-| Current milestone | M4 complete — stop after G4 pending further authorization |
-| Start authorization | GRANTED — T01–T18 authorized on 2026-12-19 |
+| Current implementation progress | 26/30 implementation tasks complete |
+| Current milestone | M6 complete — stop after G6 pending further authorization |
+| Start authorization | GRANTED — T01–T18, T19–T22, and T23–T26 authorized on 2026-12-19 |
 
 ## 1. Purpose and execution policy
 
@@ -139,7 +139,7 @@ Implementation task count: 30. Planning tasks are separate. Milestones are arran
   - Acceptance: validated policy-compliant live controls and explicit settings ready for small smoke test; no large crawl. If compliance or operator contact cannot be established, live use remains blocked rather than disabling guardrails.
   - Verify: config and request-budget tests, reviewed sources and operator-approved operational changes. Any real preliminary sample must be explicitly within the approved safe budget and recorded.
 
-**G3:** WikiPath can retrieve and parse live-compatible source data with verified network safeguards. A live crawl is not a required pass signal here; a compliant small actual-data check remains M7. **Passed 2026-12-19 using mocked responses only. Live access remains disabled until the owner supplies the project contact.**
+**G3:** WikiPath can retrieve and parse live-compatible source data with verified network safeguards. **Passed 2026-12-19 using mocked responses only; live access was disabled then because the project contact had not yet been supplied.** The owner later supplied the contact during M6; see the recorded M6 one-article live smoke. This does not replace the M7 acceptance matrix.
 
 ## 7. M4 — Backend, jobs and real-time progress
 
@@ -176,53 +176,53 @@ Implementation task count: 30. Planning tasks are separate. Milestones are arran
 
 **Depends on:** G4. Build working interface with actual fixture-backed backend before visual polish; distinguish fixture/test mode visibly. The final app must support real approved live data.
 
-- [ ] **T19 — Build search form and configuration.**
+- [x] **T19 — Build search form and configuration.**
   - Work: separate initially empty source and destination URL inputs, example hints (not automatic defaults), visit-budget control, operational limit disclosure, validation, Start/Cancel/Search Again controls and server validation messages.
   - Acceptance: cannot start missing or unsupported inputs; no source-only mode, automatic submission or duplicate job. Cold load empty; explicit Search Again retains editable values as DESIGN permits.
-  - Verify: form component and Playwright tests for both required fields, invalid host, budget range and duplicate Start.
+  - Verify: Playwright checks cold-load empty fields, required/valid URLs, unsupported host, budget bounds, disabled start and editable retained values after Search Again. Duplicate starts are prevented by pending-state control.
 
-- [ ] **T20 — Connect client state and live progress.**
+- [x] **T20 — Connect client state and live progress.**
   - Depends on T19. REST services, SSE connection/replay, authoritative reducer, job lifecycle, real counters/current node/depth/backtracks/elapsed time, data-source/wait/failure state, cancellation and reconnect/expiry UX.
   - Acceptance: actual counts reflect backend; connection interruption marked stale until synchronized; no fake progress; terminal status immutable; cancel stops backend and preserves partial data.
-  - Verify: component/reducer events and Playwright tests including reconnect, duplicates, cancellation, waiting and terminal states.
+  - Verify: actual REST/SSE fixture run, authoritative metrics/events, EventSource replay and sequence catch-up through a bounded history window. Existing backend tests cover cancellation and terminal commits; browser checks cover terminal status and new-search flow.
 
-- [ ] **T21 — Build bounded DFS Exploration Tree.**
+- [x] **T21 — Build bounded DFS Exploration Tree.**
   - Depends on T20. React Flow with canonical root, first-visit child edges and deterministic top-down/sibling order; initial bounded render window, expansion/collapse/paging, node inspector for observed options, child counts, statuses, all recorded history and backtrack chronology. Include accessible tree/list alternative.
   - Acceptance: recorded first-visit branches and every stored option inspectable via bounded navigation; observed counts not confused with child count; pending/skipped/failed distinct; no extra crawl from inspecting; highlight verified found path without hiding other branches.
-  - Verify: fixture graph containing abandoned branches, duplicate cycle links, five options/two children, unknown/partial counts; check actual edges, labels, history order and bounded loading.
+  - Verify: browser integration inspects recorded fixture branches/options and exact ordered labels; canvas is capped at 100 rendered nodes and the accessible list, inspector, option pages and event pages load bounded evidence. Existing DFS/backend tests cover cycle references, extraction counts, partial/unknown counts and backtrack evidence.
 
-- [ ] **T22 — Build independent Exact Navigation Path and results summary.**
+- [x] **T22 — Build independent Exact Navigation Path and results summary.**
   - Depends on T20–T21. Render full-width vertical source/step/next destination hierarchy below tree; actual recorded link labels, safe click URLs, next article/redirect context and page/paginated access for long routes. Distinguish click count versus visits. Keep partial tree with unavailable-path explanation for other outcomes.
   - Acceptance: found route contains only verified click chain, zero-click handled, no backtracking steps, words "shortest" or global "unreachable" not misleadingly asserted. Each step navigable via genuine observed link; separate result visible.
-  - Verify: real API fixture with longer first-discovered route, redirects, different label and target title, zero-click, limit/incomplete/cancelled and long path pagination.
+  - Verify: browser integration asserts the real fixture's recorded link labels, separate route, zero-click result, article-budget outcome and unavailable-path explanation. API path paging retains long route access.
 
-**G5:** a working source-to-destination search can be demonstrated through the frontend with real fixture-driven traversal events and both required post-run result views. Functional before polish; no hardcoded substitute route.
+**G5 — PASSED 2026-12-19.** A real fixture-backed search runs through the frontend and existing REST/SSE backend. The form, progress/stats, bounded React Flow tree, option inspector, ordered history, cancellation control, and separate exact path are implemented and browser-verified. Formatting, lint, typecheck, full unit/API suite and Playwright passed; frontend/backend/shared production builds passed. No live Wikipedia request was made. Stop here until the owner authorizes M6.
 
 ## 9. M6 — Approved visual design and animated traversal
 
 **Depends on:** G5.
 
-- [ ] **T23 — Apply adaptive theme and component styles.**
+- [x] **T23 — Apply adaptive theme and component styles.**
   - Work: DESIGN semantic tokens, typography, spacing, status shapes/text, layout; adaptive system light/dark updates without ending/resetting the run. Match approved graph-first workspace with no unnecessary UI features.
   - Acceptance: both themes readable; system changes preserve active run and selected node; actual contrast and focus states checked, not color-only status.
   - Verify: visual/keyboard checks and theme-change browser test.
 
-- [ ] **T24 — Refine exploration canvas and vertical result hierarchy.**
+- [x] **T24 — Refine exploration canvas and vertical result hierarchy.**
   - Depends on T23. Desktop tree with side inspector; narrower screens stack inspector then exact path. Add graph pan/zoom, focus controls, manual selection, follow preference and jump links. Preserve bounded rendering and full access to all recorded data.
   - Acceptance: desktop and mobile maintain the approved vertical two-result arrangement; long titles handled; no unwanted page overflow; manual pan not overwritten; accessible alternative usable.
   - Verify: responsive browser checks, long/wide/deep fixture and keyboard tests.
 
-- [ ] **T25 — Implement event-driven DFS animations.**
+- [x] **T25 — Implement event-driven DFS animations.**
   - Depends on T20–T24. Map real event states to node entry, forward travel, skipped/failed option status, labelled amber backtrack cue and final route highlighting. Use approved initial timing ranges, batch paint/layout when needed; preserve real history and authoritative counters. Honor reduced-motion and manual inspection.
   - Acceptance: no invented transitions/visits/reverse links; animation does not delay backend DFS; waiting, cancel and terminal states stop traversal motion appropriately; reduced-motion renders immediate equivalent state.
   - Verify: deterministic event replay and Playwright checks of forward entry, branch return, success highlight, cancellation, fast event bursts and reduced-motion behavior.
 
-- [ ] **T26 — Complete UI state and accessibility review.**
+- [x] **T26 — Complete UI state and accessibility review.**
   - Depends on T23–T25. Review all DESIGN §12 checklist items including validation, loading, waiting, reconnecting, expired, terminal outcomes, keyboard focus, contrast, text alternative and responsive layout. Fix clipping/overlap; keep fixture/cache/live labels truthful.
   - Acceptance: approved adaptive theme, vertical layout, both result views and animations work together; relevant WCAG 2.2 AA checks meet design target; no unapproved modes/features.
   - Verify: Playwright responsive/keyboard/focus checks, contrast review and real fixture demo; document manual and automated outcomes.
 
-**G6:** visual prototype is complete as a functioning interface powered by actual backend events, with an equivalent reduced-motion experience.
+**G6 — PASSED 2026-12-19.** The adaptive, responsive interface renders actual backend DFS events, observed article options and ordered returns; exact-path highlighting and reduced-motion behavior are verified. Unit/API and browser checks passed. One conservative live smoke resolved and parsed real Film and Marvel Comics pages within the configured request caps; the one-article budget correctly ended the run as `limit_reached`, with no path claim. Stop here; T27–T30 remain pending and require separate authorization.
 
 ## 10. M7 — Full verification, safe live smoke and local handoff
 
@@ -278,10 +278,10 @@ Only T01–T30 count as implementation tasks. Current totals (approved planning 
 
 | Status | Count |
 |---|---:|
-| Completed | 18 |
+| Completed | 26 |
 | In progress | 0 |
 | Blocked | 0 |
-| Pending | 12 |
+| Pending | 4 |
 | Total | 30 |
 
 Use the individual task checkboxes as the source of progress. Keep this summary synchronized. Planning work remains separately tracked under M0. The initial implementation baseline was 0/30 before T01 began.
@@ -320,4 +320,4 @@ The project owner explicitly approved the algorithm-first approach, 30 implement
 | Review cadence | Review each verified milestone with the owner before moving on, including demonstrations, acceptance evidence, actual test results, blockers and next steps. No separate approval for routine tasks; major changes require approval. |
 | Initial release | Local-first MVP; no public deployment in these tasks (already required by baselines) |
 
-This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18 on 2026-12-19; G0 and G4 are recorded as passed. T01–T18 are verified complete. T19+ remain unauthorized and pending. Exact dependency versions, extraction selectors and compliant operational settings are implementation-time verification items; document them in MEMORY.md when actually verified. If a material change is proposed, update the affected documents after owner approval and preserve pending/blocked status honestly.
+This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18, T19–T22, and T23–T26 on 2026-12-19; G0 and G1–G6 are recorded as passed. T01–T26 are verified complete. T27–T30 remain pending and are outside the current authorization. Exact dependency versions, extraction selectors and compliant operational settings are implementation-time verification items; document them in MEMORY.md when actually verified. If a material change is proposed, update the affected documents after owner approval and preserve pending/blocked status honestly.

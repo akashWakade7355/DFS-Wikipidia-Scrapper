@@ -293,6 +293,51 @@ export function createRunRouter(
 
   router.get('/runs/:jobId/history', (request, response) => {
     const parsedId = OpaqueJobIdSchema.safeParse(request.params['jobId']);
+    const afterValue = request.query['after'];
+    if (afterValue !== undefined) {
+      const paging = PageQuerySchema.safeParse({
+        limit: request.query['limit'],
+      });
+      const afterSequence =
+        typeof afterValue === 'string' && /^\d+$/.test(afterValue)
+          ? Number(afterValue)
+          : Number.NaN;
+      if (
+        !parsedId.success ||
+        !paging.success ||
+        !Number.isSafeInteger(afterSequence)
+      ) {
+        sendError(
+          response,
+          400,
+          'invalid_request',
+          'Run ID, event sequence or page size is invalid',
+        );
+        return;
+      }
+      try {
+        const ownerId = requestOwner(response);
+        const latestSequence = manager.store.getLatestEventSequence(
+          parsedId.data,
+          ownerId,
+        );
+        const window = manager.store.readEventWindow(
+          parsedId.data,
+          ownerId,
+          afterSequence,
+          latestSequence,
+          paging.data.limit,
+        );
+        response.json({
+          items: window.items,
+          nextSequence: window.hasMore ? window.lastSequence : null,
+          latestSequence,
+        });
+      } catch (error) {
+        mapError(response, error);
+      }
+      return;
+    }
     const pageQuery = PageQuerySchema.safeParse(request.query);
     if (!parsedId.success || !pageQuery.success) {
       sendError(
@@ -357,9 +402,16 @@ export function createRunRouter(
   router.get('/runs/:jobId/events', (request, response) => {
     const parsedId = OpaqueJobIdSchema.safeParse(request.params['jobId']);
     const lastEventHeader = request.get('last-event-id');
+    const afterQuery = request.query['after'];
+    const requestedAfter =
+      typeof afterQuery === 'string' && /^\d+$/.test(afterQuery)
+        ? Number(afterQuery)
+        : afterQuery === undefined
+          ? 0
+          : Number.NaN;
     const lastEventId =
       lastEventHeader === undefined || lastEventHeader === ''
-        ? 0
+        ? requestedAfter
         : /^\d+$/.test(lastEventHeader)
           ? Number(lastEventHeader)
           : Number.NaN;

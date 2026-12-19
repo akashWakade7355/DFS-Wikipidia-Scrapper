@@ -56,6 +56,15 @@ describe('run REST API', () => {
       .expect(200);
     expect(history.body.items).toHaveLength(2);
     expect(history.body.totalCount).toBeGreaterThan(2);
+    const resumedHistory = await client
+      .get(`/api/runs/${jobId}/history?after=2&limit=2`)
+      .expect(200);
+    expect(
+      resumedHistory.body.items.map(
+        (event: { sequence: number }) => event.sequence,
+      ),
+    ).toEqual([3, 4]);
+    expect(resumedHistory.body.latestSequence).toBeGreaterThan(4);
     const fullHistory = await client
       .get(`/api/runs/${jobId}/history?limit=200`)
       .expect(200);
