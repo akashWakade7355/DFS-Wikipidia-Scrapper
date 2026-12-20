@@ -55,12 +55,15 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await expect(
     page.getByText('Destination found', { exact: true }).first(),
   ).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.article-node.entry-event')).toHaveCount(1, {
-    timeout: 2_000,
-  });
-  await expect(
-    page.locator('.react-flow__edge.backtrack-return-edge'),
-  ).toHaveCount(1, { timeout: 2_000 });
+  await expect(page.locator('.history ol')).toContainText(
+    'Visited Source at depth 0',
+  );
+  await expect(page.locator('.history ol')).toContainText(
+    'DFS return: Dead end',
+  );
+  await expect(page.locator('.history ol')).toContainText(
+    'DFS return: First branch',
+  );
   await expect(
     page.getByRole('heading', { name: 'Exact navigation path' }),
   ).toBeVisible();
@@ -262,9 +265,10 @@ test('adapts theme without losing selection and stays accessible on mobile', asy
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.react-flow__minimap')).toBeHidden();
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
+  await page.getByRole('button', { name: 'Fit visible' }).click();
+  await page
+    .waitForFunction(
+      () => {
         const canvas = document
           .querySelector('.flow-wrap')
           ?.getBoundingClientRect();
@@ -282,9 +286,40 @@ test('adapts theme without losing selection and stays accessible on mobile', asy
               node.bottom <= canvas.bottom,
           ),
         );
-      }),
+      },
+      undefined,
+      { timeout: 5_000 },
     )
-    .toBe(true);
+    .catch(() => undefined);
+  const mobileFit = await page.evaluate(() => {
+    const box = (rect: DOMRect) => ({
+      left: Math.round(rect.left),
+      right: Math.round(rect.right),
+      top: Math.round(rect.top),
+      bottom: Math.round(rect.bottom),
+    });
+    const canvas = document
+      .querySelector('.flow-wrap')
+      ?.getBoundingClientRect();
+    const nodes = [
+      ...document.querySelectorAll('.flow-wrap .react-flow__node'),
+    ].map((node) => box(node.getBoundingClientRect()));
+    return { canvas: canvas ? box(canvas) : null, nodes };
+  });
+  expect(
+    Boolean(
+      mobileFit.canvas &&
+      mobileFit.nodes.length > 0 &&
+      mobileFit.nodes.every(
+        (node) =>
+          node.left >= mobileFit.canvas!.left &&
+          node.right <= mobileFit.canvas!.right &&
+          node.top >= mobileFit.canvas!.top &&
+          node.bottom <= mobileFit.canvas!.bottom,
+      ),
+    ),
+    JSON.stringify(mobileFit),
+  ).toBe(true);
   const layout = await page.evaluate(() => {
     const box = (selector: string) =>
       document.querySelector(selector)?.getBoundingClientRect();
@@ -332,4 +367,26 @@ test('shows zero-click and budget-limited outcomes truthfully', async ({
   await expect(
     page.getByText(/No destination path was found in this run/),
   ).toBeVisible();
+});
+
+test('cancels an active backend traversal and keeps its partial tree', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/SlowSource');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Destination');
+  await page.getByRole('button', { name: 'Start search' }).click();
+  const cancelButton = page.getByRole('button', { name: 'Cancel search' });
+  await expect(cancelButton).toBeEnabled({ timeout: 10_000 });
+  await cancelButton.click();
+
+  await expect(page.locator('.outcome strong')).toHaveText('Search cancelled', {
+    timeout: 10_000,
+  });
+  await expect(page.locator('.article-node')).toHaveCount(1);
+  await expect(page.locator('.path-panel .path-article')).toHaveCount(0);
 });

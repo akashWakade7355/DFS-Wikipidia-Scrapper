@@ -222,33 +222,33 @@ Implementation task count: 30. Planning tasks are separate. Milestones are arran
   - Acceptance: approved adaptive theme, vertical layout, both result views and animations work together; relevant WCAG 2.2 AA checks meet design target; no unapproved modes/features.
   - Verify: Playwright responsive/keyboard/focus checks, contrast review and real fixture demo; document manual and automated outcomes.
 
-**G6 — PASSED 2026-12-19.** The adaptive, responsive interface renders actual backend DFS events, observed article options and ordered returns; exact-path highlighting and reduced-motion behavior are verified. Unit/API and browser checks passed. One conservative live smoke resolved and parsed real Film and Marvel Comics pages within the configured request caps; the one-article budget correctly ended the run as `limit_reached`, with no path claim. Stop here; T27–T30 remain pending and require separate authorization.
+**G6 — PASSED 2026-12-19.** The adaptive, responsive interface renders actual backend DFS events, observed article options and ordered returns; exact-path highlighting and reduced-motion behavior are verified. Unit/API and browser checks passed. One conservative live smoke resolved and parsed real Film and Marvel Comics pages within the configured request caps; the one-article budget correctly ended the run as `limit_reached`, with no path claim. At the G6 review, T27–T30 remained pending; the owner later authorized the final module and G7 passed on 2026-12-20.
 
 ## 10. M7 — Full verification, safe live smoke and local handoff
 
 **Depends on:** G6.
 
-- [ ] **T27 — Run full deterministic acceptance and quality review.**
+- [x] **T27 — Run full deterministic acceptance and quality review.**
   - Work: trace every P0 FR and PRD §10 scenario plus DESIGN §12/RULES §9 to actual test/check results. Exercise all terminal states, exact labels/hrefs, directed cycles, true backtracking, alternative shorter path, limits, reconnection and ownership.
   - Acceptance: all applicable deterministic acceptance checks, TypeScript, lint, formatting, tests and production build pass; no fake or mocked UI substituted for required integration.
-  - Verify: record real command results and any manual checks. Fix blocking defects; no approval-by-screenshot.
+  - Verified 2026-12-20: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (16 files / 93 tests), `npm run test:e2e` (5 journeys), `npm run build` and `git diff --check` passed. Browser coverage includes required fields, fixture path and backtracking history, responsive theme/contrast/reduced motion, mobile Fit visible, zero-click, budget limit and cancellation with partial tree. The mobile resize journey passed 8 repeated runs. Existing API/DFS tests cover invalid/exhausted/incomplete states, SSE replay and ownership. Static Express hosting was separately integration-tested.
 
-- [ ] **T28 — Verify 100,000-node fixture and bounded UI.**
+- [x] **T28 — Verify 100,000-node fixture and bounded UI.**
   - Depends on T27. Generate deterministic deep chain and broad/bounded stress fixtures; run up to 100,000 distinct nodes, validate exact counts/order/path, cancellation and memory ceiling behavior. Use paged/virtualized inspection, no full graph rendering. Test failure when a configured operational cap applies.
   - Acceptance: controlled algorithm completes full supported deep-chain budget without JS stack overflow, and appropriate broad fixture demonstrates bounded inspection/resources. Measure actual memory/time/responsiveness and record constraints. If limits prevent required fixture acceptance, document blocker and review safe adjustments; do not silently reclassify a capped run as a 100k pass.
-  - Verify: no live requests from stress tests; measured benchmark, cancellation test and UI/pagination checks. Re-run relevant gates after fixes.
+  - Verified 2026-12-20 with no live requests: generated 100,000-node deep chain found at depth 99,999, with 100,000 visits, 99,999 exact path clicks and 300,000 events in 2.26 s; process RSS increased 448.7 MiB. The view-only iterative layout processed 100 of 100,000 nodes in 37 ms. A 10,000-option broad node stored 3,106,769 bytes and returned a 200-item page within the 8 MB/run ceiling. Cancellation retained 251 visits and no path. The retained API result may stop as `incomplete` before a full 100k event record exceeds storage; it does not drop evidence or misreport success.
 
-- [ ] **T29 — Conduct compliant small live Wikipedia smoke test.**
+- [x] **T29 — Conduct compliant small live Wikipedia smoke test.**
   - Depends on T13, T27–T28. Recheck current access requirements and approved limits/contact before enabling live search. Use bounded Film → Marvel Comics and optionally a small known route to inspect actual retrieved evidence; enforce all scheduler, cache, request/time caps. If a safe live test is unavailable, document the blocker and do not bypass controls.
   - Acceptance: actual live data provenance, ordered options and click evidence validated where available; truthful Found, limit, exhausted or incomplete outcome according to rules. No specific route, target hit or 100,000 live requests required; distinguish fixture/cached data.
-  - Verify: record test source/destination, settings, data source, outcome, observed counts, request totals, duration and evidence; do not present estimates as measured. No unnecessary article crawl.
+  - Verified 2026-12-20 through production UI/API, after rechecking current Wikimedia API guidance, robots rules, contact configuration and existing serial limits. `Earth` → `Planet Earth (disambiguation)`: live `found`, 2 visits, 1 observed click, 693 source options, 4 API requests, 0 cache hits, 4,249 ms; recorded label and href were `Planet Earth (disambiguation)` and `https://en.wikipedia.org/wiki/Planet_Earth_(disambiguation)`. `Film` → `Marvel Comics` at budget 1: live `limit_reached`, 1 visit, 1 link examined, 456 source options, 4 API requests, 0 cache hits, 4,041 ms; no path was claimed. Both runs used the 100-request cap, 1-second minimum pacing, one active run, 15-second timeout and 180-second run cap. No large live crawl or bypass was used.
 
-- [ ] **T30 — Prepare local release and owner handoff.**
+- [x] **T30 — Prepare local release and owner handoff.**
   - Depends on T27–T29. Serve built frontend + same-origin API from Express, test clean setup and local launch with documented prerequisites/environment/commands; include user guide, limitations, cache/run lifespan, responsible access and attribution/license information. Review security/dependency risks and clean diffs. Keep local binding unless separately approved.
   - Acceptance: owner can reproduce local app, enter both URLs, inspect live/fixture result distinctions, observe real traversal, use both result views and cancel safely. Required quality gates and release criteria verified; all known limitations identified.
-  - Verify: clean build/install/run smoke where practicable, final regression suite, owner review checklist, updated TASKS and MEMORY. Do not claim public deployment or production readiness beyond verified local MVP.
+  - Verified 2026-12-20: Express serves `frontend/dist`, assets, SPA routes and same-origin `/api`; the built app completed a three-article fixture path in Chromium. A clean temporary copy passed `npm ci`, `npm run build`, and a production same-origin Chromium fixture search with live mode disabled by default. README documents setup, safety limits, one-hour run retention, licensing, advisories and remaining limitations. `npm audit` reported 4 moderate transitive `css-what`/Cheerio advisories and 1 low Windows-only `esbuild` dev-server advisory, with 0 high/critical; no compatibility-breaking downgrade was applied. The final production JS bundle is 530.45 kB minified (165.86 kB gzip), above Vite's 500 kB warning threshold; no unnecessary splitting/refactor was done.
 
-**G7:** successful verified local MVP, with all P0 acceptance criteria passed, measured 100k controlled test and permitted live smoke documented, no unresolved blocking defect. If any required gate is blocked, distinguish reviewable prototype from finished MVP. Public hosting requires separate owner approval and deployment/security/capacity policy review.
+**G7 — PASSED 2026-12-20.** The verified local MVP passed its deterministic, browser, bounded stress, live smoke and clean-install/release checks. Remaining non-blocking limitations are the measured memory needed to materialize a full 100k result, the configured in-memory evidence ceiling, the reviewed dependency advisories and the existing bundle-size warning. This is a local MVP, not a public deployment or general-purpose high-volume crawler. Public hosting requires separate owner approval and deployment/security/capacity policy review.
 
 ## 11. Acceptance traceability
 
@@ -278,10 +278,10 @@ Only T01–T30 count as implementation tasks. Current totals (approved planning 
 
 | Status | Count |
 |---|---:|
-| Completed | 26 |
+| Completed | 30 |
 | In progress | 0 |
 | Blocked | 0 |
-| Pending | 4 |
+| Pending | 0 |
 | Total | 30 |
 
 Use the individual task checkboxes as the source of progress. Keep this summary synchronized. Planning work remains separately tracked under M0. The initial implementation baseline was 0/30 before T01 began.
@@ -320,4 +320,4 @@ The project owner explicitly approved the algorithm-first approach, 30 implement
 | Review cadence | Review each verified milestone with the owner before moving on, including demonstrations, acceptance evidence, actual test results, blockers and next steps. No separate approval for routine tasks; major changes require approval. |
 | Initial release | Local-first MVP; no public deployment in these tasks (already required by baselines) |
 
-This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18, T19–T22, and T23–T26 on 2026-12-19; G0 and G1–G6 are recorded as passed. T01–T26 are verified complete. T27–T30 remain pending and are outside the current authorization. Exact dependency versions, extraction selectors and compliant operational settings are implementation-time verification items; document them in MEMORY.md when actually verified. If a material change is proposed, update the affected documents after owner approval and preserve pending/blocked status honestly.
+This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18, T19–T22, T23–T26, and T27–T30. G0 and G1–G7 are recorded as passed; all T01–T30 are verified complete. Exact dependency versions, extraction selectors and compliant operational settings were verified and recorded in MEMORY.md. The release is local-only; public deployment was not authorized.

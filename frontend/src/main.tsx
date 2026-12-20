@@ -36,6 +36,7 @@ import {
   getTraversalVisualCue,
   type TraversalVisualCue,
 } from './traversal-visual-state';
+import { layoutTree } from './tree-layout';
 import './style.css';
 
 const API = '/api';
@@ -444,31 +445,7 @@ function App() {
     return ids;
   }, [nodeById, nodes, path]);
   const graph = useMemo(() => {
-    const children = new Map<string, Article[]>();
-    nodes.forEach((node) => {
-      if (node.parentId)
-        children.set(node.parentId, [
-          ...(children.get(node.parentId) ?? []),
-          node,
-        ]);
-    });
-    const positions = new Map<string, { x: number; y: number }>();
-    let leaf = 0;
-    const place = (node: Article, depth: number): number => {
-      const descendants = children.get(node.nodeId) ?? [];
-      const visibleChildren = descendants.slice(0, NODE_WINDOW);
-      const childX = visibleChildren.map((child) => place(child, depth + 1));
-      const x = childX.length
-        ? (childX[0]! + childX.at(-1)!) / 2
-        : leaf++ * 230;
-      positions.set(node.nodeId, { x, y: depth * 145 });
-      return x;
-    };
-    const root = nodes.find((node) => node.parentId === null);
-    if (root) place(root, 0);
-    const rendered = nodes
-      .filter((node) => positions.has(node.nodeId))
-      .slice(0, NODE_WINDOW);
+    const { positions, rendered } = layoutTree(nodes, NODE_WINDOW);
     const flowNodes: Node<{ label: ReactNode }>[] = rendered.map((node) => ({
       id: node.nodeId,
       position: positions.get(node.nodeId) ?? { x: 0, y: 0 },
@@ -1338,12 +1315,30 @@ function GraphViewportActions({
   }, [fitView, hasManuallyMoved, isTerminal, nodeCount]);
 
   useEffect(() => {
+    const container = document.querySelector('.flow-wrap');
+    if (!container) return;
+    let pendingFrame: number | null = null;
     const fitAfterResize = () => {
-      if (fitState.current !== 'terminal' || hasManuallyMoved) return;
-      void fitView({ padding: 0.2, duration: 0 });
+      if (
+        fitState.current !== 'terminal' ||
+        hasManuallyMoved ||
+        pendingFrame !== null
+      ) {
+        return;
+      }
+      pendingFrame = window.requestAnimationFrame(() => {
+        pendingFrame = null;
+        void fitView({ padding: 0.2, duration: 0 });
+      });
     };
+    const observer = new ResizeObserver(fitAfterResize);
+    observer.observe(container);
     window.addEventListener('resize', fitAfterResize);
-    return () => window.removeEventListener('resize', fitAfterResize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', fitAfterResize);
+      if (pendingFrame !== null) window.cancelAnimationFrame(pendingFrame);
+    };
   }, [fitView, hasManuallyMoved]);
 
   useEffect(() => {
