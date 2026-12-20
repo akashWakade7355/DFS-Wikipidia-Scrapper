@@ -148,6 +148,9 @@ function App() {
   const [entryCue, setEntryCue] = useState<EntryCue | null>(null);
   const [returnCue, setReturnCue] = useState<ReturnCue | null>(null);
   const [optionCue, setOptionCue] = useState<OptionCue | null>(null);
+  const terminal = Boolean(
+    job && !['running', 'validating'].includes(job.state),
+  );
   const lastSequence = useRef(0);
   const historyJobId = useRef<string | null>(null);
   const returnCueTimer = useRef<number | null>(null);
@@ -176,7 +179,21 @@ function App() {
 
   const refreshRun = useCallback(async (jobId: string) => {
     const summary = await request<RunResponse>(`${API}/runs/${jobId}`);
-    setJob(summary.job);
+    setJob((current) => {
+      if (
+        current?.jobId === jobId &&
+        !['running', 'validating'].includes(current.state) &&
+        ['running', 'validating'].includes(summary.job.state)
+      ) {
+        return {
+          ...summary.job,
+          state: current.state,
+          terminalReason: current.terminalReason,
+          profile: current.profile,
+        };
+      }
+      return summary.job;
+    });
     const tree = await request<Page<Article> & { state: string }>(
       pageUrl(`${API}/runs/${jobId}/tree`, null, NODE_WINDOW),
     );
@@ -333,6 +350,12 @@ function App() {
                 ...current,
                 metrics: event.metrics,
                 state: event.kind === 'run_finished' ? event.status : 'running',
+                ...(event.kind === 'run_finished'
+                  ? {
+                      terminalReason: event.reason,
+                      profile: event.profile,
+                    }
+                  : {}),
               }
             : current,
         );
@@ -356,9 +379,13 @@ function App() {
               invalid_input: 'Invalid input',
             }[event.status],
           );
-          void refreshRun(event.jobId).catch((caught: unknown) =>
-            setError(caught instanceof Error ? caught.message : String(caught)),
-          );
+          window.setTimeout(() => {
+            void refreshRun(event.jobId).catch((caught: unknown) =>
+              setError(
+                caught instanceof Error ? caught.message : String(caught),
+              ),
+            );
+          }, 0);
         }
       } catch {
         setConnected(false);
@@ -408,10 +435,11 @@ function App() {
 
   useEffect(() => {
     if (!job || !selectedId) return;
-    void loadOptions(selectedId, null).catch((caught: unknown) =>
-      setError(caught instanceof Error ? caught.message : String(caught)),
-    );
-  }, [job?.jobId, selectedId, loadOptions]);
+    void loadOptions(selectedId, null).catch((caught: unknown) => {
+      if (!terminal) return;
+      setError(caught instanceof Error ? caught.message : String(caught));
+    });
+  }, [job?.jobId, selectedId, terminal, loadOptions]);
 
   useEffect(() => {
     if (!active || !optionCue || optionCue.nodeId !== selectedId) return;
@@ -662,7 +690,6 @@ function App() {
     setPathCursor(page.nextCursor);
   }
 
-  const terminal = job && !['running', 'validating'].includes(job.state);
   const currentTitle =
     nodes.find((node) => node.status === 'active')?.article.title ??
     nodes.at(-1)?.article.title ??
@@ -844,7 +871,7 @@ function App() {
             />
             <Metric label="Current article" value={currentTitle} />
             <Metric
-              label="Depth"
+              label={terminal ? 'Maximum depth' : 'Depth'}
               value={job.metrics.currentDepth ?? job.metrics.maximumDepth}
             />
             <Metric label="Backtracks" value={job.metrics.normalBacktracks} />
@@ -859,10 +886,46 @@ function App() {
               <span>
                 {job.state === 'found'
                   ? `${pathTotal} observed link clicks · first route found by DFS`
-                  : (pathUnavailable?.reason ??
+                  : (job.terminalReason ??
+                    pathUnavailable?.reason ??
                     'Partial exploration records are available below.')}
               </span>
             </div>
+          )}
+          {terminal && job.providerKind === 'live' && (
+            <details className="panel profile-panel">
+              <summary>Live request timing profile</summary>
+              <dl>
+                <div>
+                  <dt>Identity resolution</dt>
+                  <dd>{job.profile.resolutionMs.toFixed(0)} ms</dd>
+                </div>
+                <div>
+                  <dt>Article parsing</dt>
+                  <dd>{job.profile.parsingMs.toFixed(0)} ms</dd>
+                </div>
+                <div>
+                  <dt>Scheduler waiting</dt>
+                  <dd>{job.profile.schedulerWaitMs.toFixed(0)} ms</dd>
+                </div>
+                <div>
+                  <dt>Network time</dt>
+                  <dd>{job.profile.networkMs.toFixed(0)} ms</dd>
+                </div>
+                <div>
+                  <dt>Identity cache hits</dt>
+                  <dd>{job.profile.identityCacheHits}</dd>
+                </div>
+                <div>
+                  <dt>Extracted link cache hits</dt>
+                  <dd>{job.profile.extractedLinksCacheHits}</dd>
+                </div>
+              </dl>
+              <p className="helper">
+                Resolution time includes its API wait and network time; cache
+                counts are also included in total cache hits.
+              </p>
+            </details>
           )}
           <section className="results-grid">
             <section className="panel tree-panel">

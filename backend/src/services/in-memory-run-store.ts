@@ -3,8 +3,10 @@ import { z } from 'zod';
 import {
   SearchJobSchema,
   TraversalEventSchema,
+  ArticleNodeSchema,
   type SearchJob,
   type TraversalEvent,
+  type ArticleNode,
   type NavigationPath,
 } from '@wikipath/shared';
 import type { DfsResult } from '../algorithms/dfs.js';
@@ -31,6 +33,7 @@ interface StoredRun {
   ownerId: string;
   job: SearchJob;
   events: TraversalEvent[];
+  partialNodes: Map<string, ArticleNode>;
   result: Omit<DfsResult, 'events'> | null;
   version: number;
   expiresAt: number | null;
@@ -172,6 +175,7 @@ export class InMemoryRunStore {
       ownerId,
       job,
       events: [],
+      partialNodes: new Map(),
       result: null,
       version: 1,
       expiresAt: null,
@@ -266,6 +270,14 @@ export class InMemoryRunStore {
       state: record.job.state === 'validating' ? 'running' : record.job.state,
       updatedAt: event.observedAt,
       metrics: event.metrics,
+      terminalReason:
+        event.kind === 'run_finished'
+          ? event.reason
+          : record.job.terminalReason,
+      profile:
+        event.kind === 'run_finished' ? event.profile : record.job.profile,
+      resultAvailable:
+        record.job.resultAvailable || event.kind === 'node_entered',
       rootId:
         record.job.rootId ??
         (event.kind === 'node_entered' && event.parentId === null
@@ -275,6 +287,12 @@ export class InMemoryRunStore {
     const next: StoredRun = {
       ...record,
       events: [...record.events, event],
+      partialNodes:
+        event.kind === 'node_entered' ||
+        event.kind === 'options_extracted' ||
+        event.kind === 'branch_returned'
+          ? this.partialNodesAfterEvent(record.partialNodes, event)
+          : record.partialNodes,
       job: SearchJobSchema.parse(nextJob),
       version: record.version + 1,
     };
@@ -315,11 +333,14 @@ export class InMemoryRunStore {
       state: result.status,
       updatedAt: new Date(this.options.now()).toISOString(),
       metrics: result.metrics,
+      profile: result.profile,
+      terminalReason: result.reason,
       rootId: result.nodes[0]?.nodeId ?? record.job.rootId,
       resultAvailable: result.nodes.length > 0,
     });
     const next: StoredRun = {
       ...record,
+      partialNodes: new Map(),
       job,
       events,
       result: compactResult,
@@ -336,6 +357,8 @@ export class InMemoryRunStore {
     jobId: string,
     ownerId: string,
     metrics: SearchJob['metrics'],
+    reason = 'Run evidence exceeded the in-memory storage limit',
+    profile?: SearchJob['profile'],
   ): void {
     const record = this.requireRecord(jobId, ownerId);
     if (terminalState(record.job)) {
@@ -348,7 +371,9 @@ export class InMemoryRunStore {
         state: 'incomplete',
         updatedAt: new Date(this.options.now()).toISOString(),
         metrics,
-        resultAvailable: false,
+        terminalReason: reason,
+        ...(profile ? { profile } : {}),
+        resultAvailable: record.partialNodes.size > 0,
       }),
       result: null,
       version: record.version + 1,
@@ -446,7 +471,9 @@ export class InMemoryRunStore {
     nodeId?: string,
   ): T[] {
     if (collection === 'events') return record.events as T[];
-    if (collection === 'nodes') return (record.result?.nodes ?? []) as T[];
+    if (collection === 'nodes') {
+      return (record.result?.nodes ?? [...record.partialNodes.values()]) as T[];
+    }
     if (collection === 'path') {
       const path = record.result?.path;
       return (path ? path.steps : []) as T[];
@@ -526,6 +553,7 @@ export class InMemoryRunStore {
       job: record.job,
       events: record.events,
       result: record.result,
+      partialNodes: [...record.partialNodes.values()],
       version: record.version,
       expiresAt: record.expiresAt,
     });
@@ -539,6 +567,60 @@ export class InMemoryRunStore {
     next.byteLength = bytes;
     this.records.set(next.job.jobId, next);
     this.totalBytes += bytes - oldRecord.byteLength;
+  }
+
+  private partialNodesAfterEvent(
+    currentNodes: Map<string, ArticleNode>,
+    event: TraversalEvent,
+  ): Map<string, ArticleNode> {
+    const nextNodes = new Map(currentNodes);
+    if (event.kind === 'node_entered') {
+      if (event.parentId) {
+        const parent = nextNodes.get(event.parentId);
+        if (parent) {
+          nextNodes.set(event.parentId, {
+            ...parent,
+            status: 'visited',
+            childCount: parent.childCount + 1,
+          });
+        }
+      }
+      nextNodes.set(
+        event.nodeId,
+        ArticleNodeSchema.parse({
+          nodeId: event.nodeId,
+          article: event.article,
+          parentId: event.parentId,
+          incomingOptionId: event.incomingOptionId,
+          depth: event.depth,
+          visitSequence: event.metrics.uniqueVisits,
+          status: 'active',
+          extractionState: 'uninspected',
+          outgoingOptionCount: null,
+          childCount: 0,
+          revisionId: null,
+          retrievedAt: null,
+        }),
+      );
+    } else if (event.kind === 'options_extracted') {
+      const node = nextNodes.get(event.nodeId);
+      if (node) {
+        nextNodes.set(event.nodeId, {
+          ...node,
+          extractionState: event.extractionState,
+          outgoingOptionCount: event.optionCount,
+        });
+      }
+    } else if (event.kind === 'branch_returned') {
+      const node = nextNodes.get(event.fromNodeId);
+      if (node) {
+        nextNodes.set(event.fromNodeId, {
+          ...node,
+          status: event.reason === 'exhausted' ? 'exhausted' : 'failed',
+        });
+      }
+    }
+    return nextNodes;
   }
 
   private snapshot(record: StoredRun): StoredRunSnapshot {

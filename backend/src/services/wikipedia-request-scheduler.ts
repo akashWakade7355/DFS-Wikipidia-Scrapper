@@ -37,6 +37,8 @@ export interface ScheduledResponse {
   response: Response;
   networkRequests: number;
   cacheHits: number;
+  schedulerWaitMs: number;
+  networkMs: number;
 }
 
 const defaultWait = (milliseconds: number, signal?: AbortSignal) =>
@@ -217,13 +219,29 @@ export class WikipediaRequestScheduler {
     const url = requireSafeRequest(urlValue, init.method ?? 'GET');
     url.searchParams.set('maxlag', '5');
     const cacheKey = url.href;
+    const enqueuedAt = performance.now();
     return this.enqueue(async () => {
+      let schedulerWaitMs = Math.max(0, performance.now() - enqueuedAt);
+      let networkMs = 0;
+      const waitAndMeasure = async (
+        attempt: number,
+        delay?: number,
+      ): Promise<void> => {
+        const waitStartedAt = this.settings.now();
+        try {
+          await this.waitBeforeRetry(attempt, signal, delay);
+        } finally {
+          schedulerWaitMs += Math.max(0, this.settings.now() - waitStartedAt);
+        }
+      };
       const cached = this.getCached(cacheKey);
       if (cached) {
         return {
           response: responseFromCache(cached),
           networkRequests: 0,
           cacheHits: 1,
+          schedulerWaitMs,
+          networkMs,
         };
       }
       const usage = this.usageFor(runId);
@@ -258,8 +276,9 @@ export class WikipediaRequestScheduler {
           }
 
           const pacingDelay = this.nextRequestAt - this.settings.now();
-          if (pacingDelay > 0)
-            await this.waitBeforeRetry(0, signal, pacingDelay);
+          if (pacingDelay > 0) {
+            await waitAndMeasure(0, pacingDelay);
+          }
 
           const timeout = AbortSignal.timeout(this.settings.timeoutMs);
           const requestSignal = signal
@@ -271,6 +290,7 @@ export class WikipediaRequestScheduler {
           this.nextRequestAt =
             this.settings.now() +
             this.configuration.limits.minRequestIntervalMs;
+          const requestStartedAt = performance.now();
           try {
             response = await this.settings.fetcher(url, {
               ...init,
@@ -284,6 +304,7 @@ export class WikipediaRequestScheduler {
               },
             });
           } catch {
+            networkMs += Math.max(0, performance.now() - requestStartedAt);
             if (signal?.aborted) {
               throw new GraphProviderError(
                 'cancelled',
@@ -293,6 +314,17 @@ export class WikipediaRequestScheduler {
                 },
               );
             }
+            if (requestSignal.aborted) {
+              if (attempt >= this.settings.retries) {
+                throw new GraphProviderError(
+                  'temporary_failure',
+                  `Wikipedia request timed out after ${this.settings.timeoutMs} ms and ${requests.count} attempts`,
+                  { networkRequests: requests.count },
+                );
+              }
+              await waitAndMeasure(attempt);
+              continue;
+            }
             if (attempt >= this.settings.retries) {
               throw new GraphProviderError(
                 'temporary_failure',
@@ -300,15 +332,20 @@ export class WikipediaRequestScheduler {
                 { networkRequests: requests.count },
               );
             }
-            await this.waitBeforeRetry(attempt, signal);
+            await waitAndMeasure(attempt);
             continue;
           }
 
-          const body = await readBounded(
-            response,
-            this.configuration.limits.maxResponseBytes,
-            signal,
-          );
+          let body: Uint8Array;
+          try {
+            body = await readBounded(
+              response,
+              this.configuration.limits.maxResponseBytes,
+              signal,
+            );
+          } finally {
+            networkMs += Math.max(0, performance.now() - requestStartedAt);
+          }
           const retryAfter = response.headers.get('retry-after');
           let isMaxlag = false;
           try {
@@ -339,6 +376,8 @@ export class WikipediaRequestScheduler {
               response: result,
               networkRequests: requests.count,
               cacheHits: 0,
+              schedulerWaitMs,
+              networkMs,
             };
           }
 
@@ -359,7 +398,7 @@ export class WikipediaRequestScheduler {
               { networkRequests: requests.count },
             );
           }
-          await this.waitBeforeRetry(attempt, signal, delay);
+          await waitAndMeasure(attempt, delay);
         }
         throw new GraphProviderError(
           'temporary_failure',
@@ -372,12 +411,18 @@ export class WikipediaRequestScheduler {
         if (error instanceof GraphProviderError) {
           throw new GraphProviderError(errorCode(error), error.message, {
             networkRequests: requests.count,
+            cacheHits: 0,
+            profile: { schedulerWaitMs, networkMs },
           });
         }
         throw new GraphProviderError(
           signal?.aborted ? 'cancelled' : 'temporary_failure',
           'Wikipedia request did not complete',
-          { networkRequests: requests.count },
+          {
+            networkRequests: requests.count,
+            cacheHits: 0,
+            profile: { schedulerWaitMs, networkMs },
+          },
         );
       }
     }, signal);

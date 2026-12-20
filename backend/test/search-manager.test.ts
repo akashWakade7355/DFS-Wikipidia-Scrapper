@@ -87,6 +87,37 @@ describe('SearchManager', () => {
     expect(manager.cancel(handle.job.jobId, 'owner-a')).toBe(false);
   });
 
+  it('pages entered nodes before terminal finalization and keeps them after cancellation', async () => {
+    const slowRoot = { ...backtrackingFixture[0]!, delayMs: 1_000 };
+    const manager = new SearchManager({
+      createFixtureProvider: () =>
+        new FixtureProvider([slowRoot, ...backtrackingFixture.slice(1)]),
+    });
+    const handle = manager.start(input, 'session-tree');
+    let tree = manager.store.page(handle.job.jobId, 'session-tree', 'nodes');
+    for (let attempt = 0; tree.totalCount === 0 && attempt < 20; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      tree = manager.store.page(handle.job.jobId, 'session-tree', 'nodes');
+    }
+    expect(tree.totalCount).toBe(1);
+    expect(
+      manager.getJob(handle.job.jobId, 'session-tree').resultAvailable,
+    ).toBe(true);
+
+    manager.cancel(handle.job.jobId, 'session-tree');
+    const result = await handle.completion;
+    const retainedTree = manager.store.page(
+      handle.job.jobId,
+      'session-tree',
+      'nodes',
+    );
+    expect(result.status).toBe('cancelled');
+    expect(retainedTree.totalCount).toBe(1);
+    expect(
+      manager.getJob(handle.job.jobId, 'session-tree').terminalReason,
+    ).toBe('Search cancelled by the user');
+  });
+
   it('stops as incomplete when evidence storage refuses progress records', async () => {
     const manager = new SearchManager({
       store: new InMemoryRunStore({

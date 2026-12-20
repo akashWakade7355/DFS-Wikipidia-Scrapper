@@ -57,6 +57,25 @@ export const ArticleIdentitySchema = z.object({
 });
 export type ArticleIdentity = z.infer<typeof ArticleIdentitySchema>;
 
+export const SearchProfileSchema = z.object({
+  resolutionMs: z.number().nonnegative(),
+  parsingMs: z.number().nonnegative(),
+  schedulerWaitMs: z.number().nonnegative(),
+  networkMs: z.number().nonnegative(),
+  identityCacheHits: z.number().int().nonnegative(),
+  extractedLinksCacheHits: z.number().int().nonnegative(),
+});
+export type SearchProfile = z.infer<typeof SearchProfileSchema>;
+
+export const emptySearchProfile = (): SearchProfile => ({
+  resolutionMs: 0,
+  parsingMs: 0,
+  schedulerWaitMs: 0,
+  networkMs: 0,
+  identityCacheHits: 0,
+  extractedLinksCacheHits: 0,
+});
+
 export const SearchInputSchema = z.object({
   sourceUrl: ArticleUrlSchema,
   targetUrl: ArticleUrlSchema,
@@ -201,6 +220,7 @@ export const TraversalEventSchema = z.discriminatedUnion('kind', [
   }),
   EventBaseSchema.extend({
     kind: z.literal('node_entered'),
+    article: ArticleIdentitySchema,
     nodeId: z.string().min(1),
     parentId: z.string().min(1).nullable(),
     incomingOptionId: z.string().min(1).nullable(),
@@ -253,6 +273,7 @@ export const TraversalEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('run_finished'),
     status: TerminalStatusSchema,
     reason: z.string().nullable(),
+    profile: SearchProfileSchema,
   }),
 ]);
 export type TraversalEvent = z.infer<typeof TraversalEventSchema>;
@@ -272,6 +293,8 @@ export const SearchJobSchema = z.object({
   state: SearchStateSchema,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  terminalReason: z.string().nullable().default(null),
+  profile: SearchProfileSchema.default(emptySearchProfile()),
   metrics: SearchMetricsSchema,
   rootId: z.string().min(1).nullable(),
   resultAvailable: z.boolean(),

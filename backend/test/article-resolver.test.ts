@@ -103,6 +103,39 @@ describe('ArticleResolver', () => {
     ).resolves.toMatchObject({ pageId: '202', title: 'Foo: Bar' });
   });
 
+  it('resolves a bounded multi-title request and classifies each missing title', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      apiResponse({
+        query: {
+          redirects: [{ from: 'Movie', to: 'Film' }],
+          pages: [
+            { pageid: 12, ns: 0, title: 'Film' },
+            { ns: 0, title: 'Absent', missing: true },
+          ],
+        },
+      }),
+    );
+    const resolver = new ArticleResolver(fetcher);
+    const results = await resolver.resolveMany([
+      'https://en.wikipedia.org/wiki/Movie',
+      'https://en.wikipedia.org/wiki/Absent',
+    ]);
+
+    expect(
+      new URL(String(fetcher.mock.calls[0]?.[0])).searchParams.get('titles'),
+    ).toBe('Movie|Absent');
+    expect(results[0]).toMatchObject({
+      identity: {
+        pageId: '12',
+        title: 'Film',
+        redirectChain: ['Movie', 'Film'],
+      },
+    });
+    expect(results[1]).toMatchObject({
+      error: { code: 'missing_article' },
+    });
+  });
+
   it('rejects resolved non-article namespaces and missing pages', async () => {
     const namespaceResolver = new ArticleResolver(
       vi
@@ -159,6 +192,26 @@ describe('ArticleResolver', () => {
     });
     await expect(malformed.resolve(url)).rejects.toMatchObject({
       code: 'invalid_data',
+    });
+  });
+
+  it('preserves scheduler request and time limit errors instead of masking them', async () => {
+    const resolver = new ArticleResolver(
+      vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(
+          new GraphProviderError(
+            'resource_limit',
+            'The run has reached its configured Wikipedia request limit',
+          ),
+        ),
+    );
+
+    await expect(
+      resolver.resolve('https://en.wikipedia.org/wiki/Film'),
+    ).rejects.toMatchObject({
+      code: 'resource_limit',
+      message: 'The run has reached its configured Wikipedia request limit',
     });
   });
 });

@@ -13,6 +13,7 @@ const PageSchema = z.object({
   ns: z.number().int(),
   title: z.string().min(1),
   missing: z.boolean().optional(),
+  invalid: z.boolean().optional(),
 });
 const ResolutionResponseSchema = z
   .object({
@@ -140,17 +141,57 @@ function isTemporaryApiError(code: string): boolean {
   );
 }
 
+function resolveMappedTitle(
+  requestedTitle: string,
+  mappings: Array<z.infer<typeof LinkMappingSchema>>,
+): string {
+  let current = requestedTitle;
+  for (let index = 0; index <= mappings.length; index += 1) {
+    const mapping = mappings.find(
+      (candidate) => normalizeTitle(candidate.from) === normalizeTitle(current),
+    );
+    if (!mapping || normalizeTitle(mapping.to) === normalizeTitle(current))
+      break;
+    current = mapping.to;
+  }
+  return current;
+}
+
 export class ArticleResolver {
   constructor(private readonly fetcher: typeof fetch = fetch) {}
 
   async resolve(input: string, signal?: AbortSignal): Promise<ArticleIdentity> {
-    const parsed = parseEnglishWikipediaArticleUrl(input);
+    const [result] = await this.resolveMany([input], signal);
+    if (!result) {
+      throw new GraphProviderError(
+        'invalid_data',
+        'Wikipedia did not return a page identity',
+      );
+    }
+    if ('error' in result) throw result.error;
+    return result.identity;
+  }
+
+  async resolveMany(
+    inputs: string[],
+    signal?: AbortSignal,
+  ): Promise<
+    Array<{ identity: ArticleIdentity } | { error: GraphProviderError }>
+  > {
+    if (inputs.length === 0) return [];
+    if (inputs.length > 50) {
+      throw new GraphProviderError(
+        'invalid_reference',
+        'A MediaWiki title-resolution batch cannot exceed 50 titles',
+      );
+    }
+    const parsedInputs = inputs.map(parseEnglishWikipediaArticleUrl);
     const params = new URLSearchParams({
       action: 'query',
       prop: 'info',
       inprop: 'url',
       redirects: '1',
-      titles: parsed.requestedTitle,
+      titles: parsedInputs.map((item) => item.requestedTitle).join('|'),
       format: 'json',
       formatversion: '2',
     });
@@ -165,6 +206,7 @@ export class ArticleResolver {
         ...(signal ? { signal } : {}),
       });
     } catch (error) {
+      if (error instanceof GraphProviderError) throw error;
       if (
         signal?.aborted ||
         (error instanceof Error && error.name === 'AbortError')
@@ -223,43 +265,61 @@ export class ArticleResolver {
     }
 
     const query = parsedResponse.data.query;
-    const page = query?.pages[0];
-    if (!page) {
+    if (!query) {
       throw new GraphProviderError(
         'invalid_data',
         'Wikipedia did not return a page identity',
-        {
-          networkRequests: 1,
-        },
-      );
-    }
-    if (page.missing || page.pageid === undefined) {
-      throw new GraphProviderError(
-        'missing_article',
-        `Wikipedia article “${parsed.requestedTitle}” does not exist`,
         { networkRequests: 1 },
       );
     }
-    if (page.ns !== 0) {
-      throw new GraphProviderError(
-        'invalid_reference',
-        'Both inputs must resolve to main-namespace Wikipedia articles',
-        { networkRequests: 1 },
-      );
-    }
-
     const mappings = [...(query.normalized ?? []), ...(query.redirects ?? [])];
-    return ArticleIdentitySchema.parse({
-      pageId: String(page.pageid),
-      title: page.title,
-      canonicalUrl: canonicalUrl(page.title),
-      namespace: 0,
-      requestedReference: parsed.originalUrl,
-      redirectChain: buildRedirectChain(
-        parsed.requestedTitle,
-        page.title,
-        mappings,
-      ),
+    return parsedInputs.map((parsed) => {
+      const finalTitle = resolveMappedTitle(parsed.requestedTitle, mappings);
+      const page = query.pages.find(
+        (candidate) =>
+          normalizeTitle(candidate.title) === normalizeTitle(finalTitle),
+      );
+      if (!page || page.invalid) {
+        return {
+          error: new GraphProviderError(
+            'invalid_reference',
+            `Wikipedia could not resolve “${parsed.requestedTitle}” to an article`,
+            { networkRequests: 1 },
+          ),
+        };
+      }
+      if (page.missing || page.pageid === undefined) {
+        return {
+          error: new GraphProviderError(
+            'missing_article',
+            `Wikipedia article “${parsed.requestedTitle}” does not exist`,
+            { networkRequests: 1 },
+          ),
+        };
+      }
+      if (page.ns !== 0) {
+        return {
+          error: new GraphProviderError(
+            'invalid_reference',
+            'Both inputs must resolve to main-namespace Wikipedia articles',
+            { networkRequests: 1 },
+          ),
+        };
+      }
+      return {
+        identity: ArticleIdentitySchema.parse({
+          pageId: String(page.pageid),
+          title: page.title,
+          canonicalUrl: canonicalUrl(page.title),
+          namespace: 0,
+          requestedReference: parsed.originalUrl,
+          redirectChain: buildRedirectChain(
+            parsed.requestedTitle,
+            page.title,
+            mappings,
+          ),
+        }),
+      };
     });
   }
 }

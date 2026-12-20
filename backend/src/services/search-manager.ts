@@ -5,6 +5,7 @@ import {
   PROVISIONAL_LIVE_SETTINGS,
   SearchInputSchema,
   SearchMetricsSchema,
+  emptySearchProfile,
   type OperationalLimits,
   type SearchInput,
   type SearchJob,
@@ -153,6 +154,8 @@ export class SearchManager {
       state: 'validating',
       createdAt,
       updatedAt: createdAt,
+      terminalReason: null,
+      profile: emptySearchProfile(),
       metrics: SearchMetricsSchema.parse({
         uniqueVisits: 0,
         linksExamined: 0,
@@ -285,12 +288,21 @@ export class SearchManager {
       ) {
         throw error;
       }
-      this.store.markIncomplete(runId, ownerId, result.metrics);
+      const reason = result.reason
+        ? `${result.reason}; partial final data exceeded the in-memory storage limit`
+        : 'Partial final data exceeded the in-memory storage limit';
+      this.store.markIncomplete(
+        runId,
+        ownerId,
+        result.metrics,
+        reason,
+        result.profile,
+      );
       return {
         ...result,
         status: 'incomplete',
         path: null,
-        reason: 'The run evidence exceeded the in-memory storage limit',
+        reason,
       };
     }
     return result;

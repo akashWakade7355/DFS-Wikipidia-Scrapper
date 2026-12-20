@@ -10,7 +10,10 @@ import {
   type FixtureArticle,
 } from '../src/providers/fixture-provider.js';
 import { backtrackingFixture } from '../src/providers/fixtures.js';
-import type { GraphProvider } from '../src/providers/graph-provider.js';
+import {
+  GraphProviderError,
+  type GraphProvider,
+} from '../src/providers/graph-provider.js';
 
 function page(
   pageId: string,
@@ -283,8 +286,73 @@ describe('DFS terminal outcomes and cancellation', () => {
     );
 
     expect(result.status).toBe('incomplete');
-    expect(result.reason).toContain('duration limit');
+    expect(result.reason).toContain('time limit');
     expect(result.nodes).toEqual([]);
+    expect(result.metrics.normalBacktracks).toBe(0);
+    expect(result.metrics.failedBranchReturns).toBe(0);
+    expect(result.metrics.maximumDepth).toBe(0);
+    expect(result.metrics.currentDepth).toBeNull();
+  });
+
+  it('does not count timeout cleanup as DFS returns or current depth', async () => {
+    const provider = new FixtureProvider([
+      page('s', 'Source', [['a', 'A']]),
+      { ...page('a', 'A', [['t', 'Target']]), delayMs: 1_000 },
+      page('t', 'Target'),
+    ]);
+    const result = await runDepthFirstSearch(
+      provider,
+      searchInput('Source', 'Target'),
+      { maxDurationMs: 20 },
+    );
+
+    expect(result.status).toBe('incomplete');
+    expect(result.reason).toBe('Search time limit reached after 20 ms');
+    expect(result.visitSequence).toEqual(['s', 'a']);
+    expect(result.metrics.normalBacktracks).toBe(0);
+    expect(result.metrics.failedBranchReturns).toBe(0);
+    expect(result.metrics.maximumDepth).toBe(1);
+    expect(result.metrics.currentDepth).toBeNull();
+    expect(
+      result.events.filter((event) => event.kind === 'branch_returned'),
+    ).toHaveLength(0);
+  });
+
+  it('stops on a request cap with its specific reason and no synthetic backtrack', async () => {
+    const fixture = new FixtureProvider([
+      page('s', 'Source', [['a', 'A']]),
+      page('a', 'A'),
+      page('t', 'Target'),
+    ]);
+    let resolutions = 0;
+    const provider: GraphProvider = {
+      kind: 'live',
+      async resolveArticle(reference, signal) {
+        resolutions += 1;
+        if (resolutions === 3) {
+          throw new GraphProviderError(
+            'resource_limit',
+            'The run has reached its configured Wikipedia request limit',
+          );
+        }
+        return await fixture.resolveArticle(reference, signal);
+      },
+      getOutgoingOptions: (article, signal) =>
+        fixture.getOutgoingOptions(article, signal),
+    };
+    const result = await runDepthFirstSearch(
+      provider,
+      searchInput('Source', 'Target'),
+    );
+
+    expect(result.status).toBe('incomplete');
+    expect(result.reason).toContain('Wikipedia request limit');
+    expect(result.visitSequence).toEqual(['s']);
+    expect(result.metrics.normalBacktracks).toBe(0);
+    expect(result.metrics.failedBranchReturns).toBe(0);
+    expect(
+      result.events.filter((event) => event.kind === 'branch_returned'),
+    ).toHaveLength(0);
   });
 });
 

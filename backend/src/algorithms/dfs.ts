@@ -1,8 +1,10 @@
 import {
   ArticleNodeSchema,
+  emptySearchProfile,
   MAX_ARTICLE_BUDGET,
   NavigationPathSchema,
   SearchMetricsSchema,
+  SearchProfileSchema,
   TraversalEventSchema,
   type ArticleIdentity,
   type ArticleNode,
@@ -10,11 +12,13 @@ import {
   type NavigationPath,
   type SearchInput,
   type SearchMetrics,
+  type SearchProfile,
   type TerminalStatus,
   type TraversalEvent,
 } from '@wikipath/shared';
 import {
   GraphProviderError,
+  type ArticleResolution,
   type GraphObservation,
   type GraphProvider,
   type ProviderResult,
@@ -32,6 +36,7 @@ interface StackFrame {
   nextOptionIndex: number;
   options?: LinkOption[];
   extractionState?: GraphObservation['extractionState'];
+  resolutions?: Map<number, ArticleResolution>;
 }
 
 interface ParentLink {
@@ -57,6 +62,7 @@ export interface DfsResult {
   visitSequence: string[];
   events: TraversalEvent[];
   metrics: SearchMetrics;
+  profile: SearchProfile;
   path: NavigationPath | null;
   reason: string | null;
 }
@@ -135,7 +141,9 @@ export async function runDepthFirstSearch(
   let reason: string | null = null;
   let loopTicks = 0;
   let unresolvedFailures = false;
+  let unresolvedFailureReason: string | null = null;
   let eventSinkRefused = false;
+  const profile = emptySearchProfile();
 
   const updateElapsed = () => {
     metrics.elapsedMs = Math.max(0, performance.now() - startedAt);
@@ -165,6 +173,9 @@ export async function runDepthFirstSearch(
   const applyProviderResult = <T>(operation: ProviderResult<T>): T => {
     metrics.networkRequests += operation.networkRequests;
     metrics.cacheHits += operation.cacheHits;
+    for (const [key, value] of Object.entries(operation.profile ?? {})) {
+      profile[key as keyof SearchProfile] += value;
+    }
     return operation.value;
   };
 
@@ -172,6 +183,9 @@ export async function runDepthFirstSearch(
     if (error instanceof GraphProviderError) {
       metrics.networkRequests += error.networkRequests;
       metrics.cacheHits += error.cacheHits;
+      for (const [key, value] of Object.entries(error.profile)) {
+        profile[key as keyof SearchProfile] += value;
+      }
     }
   };
 
@@ -184,7 +198,12 @@ export async function runDepthFirstSearch(
     reason = finishReason;
     stack.length = 0;
     updateElapsed();
-    recordEvent({ kind: 'run_finished', status, reason: finishReason });
+    recordEvent({
+      kind: 'run_finished',
+      status,
+      reason: finishReason,
+      profile: SearchProfileSchema.parse(profile),
+    });
   };
 
   const result = (path: NavigationPath | null = null): DfsResult => {
@@ -204,6 +223,7 @@ export async function runDepthFirstSearch(
       visitSequence: [...visitSequence],
       events: [...events],
       metrics: snapshotMetrics(),
+      profile: SearchProfileSchema.parse(profile),
       path,
       reason,
     };
@@ -218,7 +238,9 @@ export async function runDepthFirstSearch(
         ? 'Search cancelled by the user'
         : eventSinkRefused
           ? 'Run stopped because its evidence storage limit was reached'
-          : 'Search duration limit reached',
+          : maxDurationMs >= 1_000
+            ? `Search time limit reached after ${Math.round(maxDurationMs / 1_000)} seconds`
+            : `Search time limit reached after ${Math.max(1, Math.round(maxDurationMs))} ms`,
     );
   };
 
@@ -270,10 +292,47 @@ export async function runDepthFirstSearch(
     stack.push({ article, nextOptionIndex: 0 });
     recordEvent({
       kind: 'node_entered',
+      article,
       nodeId,
       parentId,
       incomingOptionId: option?.optionId ?? null,
       depth,
+    });
+  };
+
+  const preResolveOptions = async (
+    frame: StackFrame,
+    startIndex: number,
+  ): Promise<void> => {
+    if (!provider.resolveArticles || !frame.options) return;
+    // Batch identity metadata only; the DFS cursor still consumes and enters
+    // options one at a time in the provider's recorded order.
+    frame.resolutions ??= new Map();
+    const indices: number[] = [];
+    const references: string[] = [];
+    for (
+      let index = startIndex;
+      index < frame.options.length && indices.length < 50;
+      index += 1
+    ) {
+      const option = frame.options[index]!;
+      if (option.targetPageId !== null || frame.resolutions.has(index))
+        continue;
+      indices.push(index);
+      references.push(option.targetReference);
+    }
+    if (references.length === 0) return;
+    const resolutions = applyProviderResult(
+      await provider.resolveArticles(references, signal),
+    );
+    if (resolutions.length !== indices.length) {
+      throw new GraphProviderError(
+        'invalid_data',
+        'Provider returned an incomplete title-resolution batch',
+      );
+    }
+    indices.forEach((index, position) => {
+      frame.resolutions!.set(index, resolutions[position]!);
     });
   };
 
@@ -301,16 +360,43 @@ export async function runDepthFirstSearch(
     let resolvedSource: ArticleIdentity;
     let resolvedTarget: ArticleIdentity;
     try {
-      resolvedSource = applyProviderResult(
-        await provider.resolveArticle(input.sourceUrl, signal),
-      );
-      if (signal.aborted) {
-        handleCancellation();
-        return null;
+      if (provider.resolveArticles) {
+        const batch = applyProviderResult(
+          await provider.resolveArticles(
+            [input.sourceUrl, input.targetUrl],
+            signal,
+          ),
+        );
+        const sourceResolution = batch[0];
+        const targetResolution = batch[1];
+        if (!sourceResolution?.identity) {
+          throw new GraphProviderError(
+            sourceResolution?.error.code ?? 'invalid_data',
+            sourceResolution?.error.message ??
+              'Source article resolution failed',
+          );
+        }
+        if (!targetResolution?.identity) {
+          throw new GraphProviderError(
+            targetResolution?.error.code ?? 'invalid_data',
+            targetResolution?.error.message ??
+              'Destination article resolution failed',
+          );
+        }
+        resolvedSource = sourceResolution.identity;
+        resolvedTarget = targetResolution.identity;
+      } else {
+        resolvedSource = applyProviderResult(
+          await provider.resolveArticle(input.sourceUrl, signal),
+        );
+        if (signal.aborted) {
+          handleCancellation();
+          return null;
+        }
+        resolvedTarget = applyProviderResult(
+          await provider.resolveArticle(input.targetUrl, signal),
+        );
       }
-      resolvedTarget = applyProviderResult(
-        await provider.resolveArticle(input.targetUrl, signal),
-      );
       if (signal.aborted) {
         handleCancellation();
         return null;
@@ -467,12 +553,20 @@ export async function runDepthFirstSearch(
           currentNode.extractionState = 'failed';
           metrics.retrievalFailures += 1;
           unresolvedFailures = true;
+          unresolvedFailureReason ??= message;
           recordEvent({
             kind: 'retrieval_failed',
             nodeId: frame.article.pageId,
             category: errorCategory(error),
             message,
           });
+          if (
+            error instanceof GraphProviderError &&
+            error.code === 'resource_limit'
+          ) {
+            finish('incomplete', message);
+            break;
+          }
           stack.pop();
           if (stack.length > 0) {
             const parentFrame = stack[stack.length - 1];
@@ -509,9 +603,23 @@ export async function runDepthFirstSearch(
         let resolvedDestination: ArticleIdentity | null = null;
         if (destinationId === null) {
           try {
-            const resolved = applyProviderResult(
-              await provider.resolveArticle(option.targetReference, signal),
-            );
+            let resolution = frame.resolutions?.get(frame.nextOptionIndex - 1);
+            if (!resolution && provider.resolveArticles) {
+              await preResolveOptions(frame, frame.nextOptionIndex - 1);
+              resolution = frame.resolutions?.get(frame.nextOptionIndex - 1);
+            }
+            const resolved = resolution
+              ? resolution.identity
+                ? resolution.identity
+                : (() => {
+                    throw new GraphProviderError(
+                      resolution.error.code,
+                      resolution.error.message,
+                    );
+                  })()
+              : applyProviderResult(
+                  await provider.resolveArticle(option.targetReference, signal),
+                );
             if (signal.aborted) {
               handleCancellation();
               break;
@@ -556,12 +664,20 @@ export async function runDepthFirstSearch(
               );
               metrics.retrievalFailures += 1;
               unresolvedFailures = true;
+              unresolvedFailureReason ??= message;
               recordEvent({
                 kind: 'retrieval_failed',
                 nodeId: frame.article.pageId,
                 category: errorCategory(error),
                 message,
               });
+              if (
+                error instanceof GraphProviderError &&
+                error.code === 'resource_limit'
+              ) {
+                finish('incomplete', message);
+                break;
+              }
             }
             continue;
           }
@@ -615,6 +731,11 @@ export async function runDepthFirstSearch(
           );
           finish('found');
           return result(path);
+        }
+
+        if (destinationId === null) {
+          finish('incomplete', 'Provider did not resolve the observed link');
+          break;
         }
 
         if (visitedPageIds.has(destinationId)) {
@@ -687,12 +808,20 @@ export async function runDepthFirstSearch(
             );
             metrics.retrievalFailures += 1;
             unresolvedFailures = true;
+            unresolvedFailureReason ??= message;
             recordEvent({
               kind: 'retrieval_failed',
               nodeId: frame.article.pageId,
               category: errorCategory(error),
               message,
             });
+            if (
+              error instanceof GraphProviderError &&
+              error.code === 'resource_limit'
+            ) {
+              finish('incomplete', message);
+              break;
+            }
           }
           continue;
         }
@@ -761,7 +890,9 @@ export async function runDepthFirstSearch(
       if (unresolvedFailures)
         finish(
           'incomplete',
-          'One or more branches could not be fully inspected',
+          unresolvedFailureReason
+            ? `One or more branches could not be fully inspected. First failure: ${unresolvedFailureReason}`
+            : 'One or more branches could not be fully inspected',
         );
       else
         finish(

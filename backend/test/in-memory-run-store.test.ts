@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emptySearchProfile,
   SearchInputSchema,
   type ArticleIdentity,
   type ArticleNode,
@@ -111,6 +112,8 @@ function job(jobId: string) {
     state: 'validating' as const,
     createdAt: now,
     updatedAt: now,
+    terminalReason: null,
+    profile: emptySearchProfile(),
     metrics: zeroMetrics,
     rootId: null,
     resultAvailable: false,
@@ -203,6 +206,44 @@ describe('InMemoryRunStore', () => {
         (item) => item.orderIndex,
       ),
     ).toEqual([0, 1, 2]);
+  });
+
+  it('keeps entered nodes and ordered backtracking events when full result data is unavailable', async () => {
+    const store = new InMemoryRunStore();
+    store.create(job('run-partial'), 'session-a');
+    const result = await makeResult('run-partial');
+    for (const item of result.events) {
+      expect(store.appendEvent('run-partial', 'session-a', item)).toBe(true);
+    }
+    store.markIncomplete(
+      'run-partial',
+      'session-a',
+      result.metrics,
+      'Search time limit reached after 180 seconds',
+      result.profile,
+    );
+
+    const nodes = store.page<ArticleNode>('run-partial', 'session-a', 'nodes', {
+      limit: 10,
+    });
+    const history = store.page<TraversalEvent>(
+      'run-partial',
+      'session-a',
+      'events',
+      { limit: 100 },
+    );
+    expect(nodes.totalCount).toBe(result.metrics.uniqueVisits);
+    expect(nodes.items.map((node) => node.nodeId)).toEqual(
+      result.visitSequence,
+    );
+    expect(
+      history.items.filter((item) => item.kind === 'branch_returned'),
+    ).toHaveLength(result.metrics.normalBacktracks);
+    expect(store.getJob('run-partial', 'session-a')).toMatchObject({
+      state: 'incomplete',
+      resultAvailable: true,
+      terminalReason: 'Search time limit reached after 180 seconds',
+    });
   });
 
   it('retains a coherent event prefix when the record cap is reached', () => {

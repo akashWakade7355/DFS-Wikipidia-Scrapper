@@ -89,12 +89,16 @@ describe('WikipediaRequestScheduler', () => {
       limits: { ...limits, minRequestIntervalMs: 100 },
     });
     const url = `${WIKIPEDIA_API_ENDPOINT}?action=query&titles=Cache`;
-    await subject.request('cache', url);
+    const first = await subject.request('cache', url);
+    expect(first.schedulerWaitMs).toBeLessThan(10);
+    expect(first.networkMs).toBeGreaterThanOrEqual(0);
     const hit = await subject.request('cache', url);
     expect(hit.cacheHits).toBe(1);
+    expect(hit.schedulerWaitMs).toBeLessThan(10);
     now += 51;
     const miss = await subject.request('cache', url);
     expect(miss.networkRequests).toBe(1);
+    expect(miss.schedulerWaitMs).toBeCloseTo(49, 0);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(wait).toHaveBeenCalledWith(49, undefined);
   });
@@ -163,6 +167,30 @@ describe('WikipediaRequestScheduler', () => {
     expect(result.response.status).toBe(503);
     expect(result.networkRequests).toBe(1);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a specific per-request timeout reason after bounded retries', async () => {
+    const fetcher = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new Error('request aborted')),
+          );
+        }),
+    );
+    const subject = scheduler({
+      fetcher,
+      timeoutMs: 10,
+      retries: 0,
+    });
+
+    await expect(
+      subject.request('timeout', `${WIKIPEDIA_API_ENDPOINT}?action=query`),
+    ).rejects.toMatchObject({
+      code: 'temporary_failure',
+      message: 'Wikipedia request timed out after 10 ms and 1 attempts',
+      networkRequests: 1,
+    });
   });
 
   it('requires explicit live enablement and a descriptive contact User-Agent', async () => {

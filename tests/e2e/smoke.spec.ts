@@ -365,7 +365,7 @@ test('shows zero-click and budget-limited outcomes truthfully', async ({
     { timeout: 10_000 },
   );
   await expect(
-    page.getByText(/No destination path was found in this run/),
+    page.getByText(/Destination not found within 1 article visits/),
   ).toBeVisible();
 });
 
@@ -382,11 +382,17 @@ test('cancels an active backend traversal and keeps its partial tree', async ({
   await page.getByRole('button', { name: 'Start search' }).click();
   const cancelButton = page.getByRole('button', { name: 'Cancel search' });
   await expect(cancelButton).toBeEnabled({ timeout: 10_000 });
+  await expect(page.locator('.article-node')).toHaveCount(1, {
+    timeout: 5_000,
+  });
   await cancelButton.click();
 
   await expect(page.locator('.outcome strong')).toHaveText('Search cancelled', {
     timeout: 10_000,
   });
+  await expect(
+    page.getByText('Search cancelled by the user', { exact: true }),
+  ).toBeVisible();
   await expect(page.locator('.article-node')).toHaveCount(1);
   await expect(page.locator('.path-panel .path-article')).toHaveCount(0);
 });
