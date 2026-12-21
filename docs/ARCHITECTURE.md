@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Document | ARCHITECTURE.md |
-| Version | 1.0 |
-| Status | Approved — technical architecture baseline |
-| Requirements baseline | PRD.md v1.2 |
+| Version | 1.1 |
+| Status | Owner-authorized runtime provider update |
+| Requirements baseline | PRD.md v1.3 |
 | Scope | P0 MVP, source-to-destination strict DFS |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
 
@@ -76,7 +76,7 @@ The DFS engine depends only on a GraphProvider contract, not on Express, React, 
 - Get an ordered list of eligible outgoing link options for a canonical article, with provenance, source data, extraction completeness and errors.
 - Accept a cancellation signal and report request/cache metadata.
 
-Implement MediaWikiProvider for live data and FixtureProvider for tests and explicitly labelled demos. Fixtures may exercise 100,000 nodes without sending network traffic. A future offline provider can use the same interface but must disclose the dataset timestamp and whether exact anchor labels/order are available. A links-only dump without equivalent order and provenance cannot be presented as the exact live DFS required by the PRD.
+Use MediaWikiProvider as the only runtime provider. FixtureProvider remains available through internal dependency injection for deterministic automated tests and stress runs; it is not selectable through the frontend or public API. The search API defaults to live and rejects explicit fixture selection. Fixtures may exercise 100,000 nodes without sending network traffic. A future offline provider can use the same interface only after a separately approved scope change and must disclose dataset timestamp and whether exact anchor labels/order are available. A links-only dump without equivalent order and provenance cannot be presented as the exact live DFS required by the PRD.
 
 ### 4.2 Source and destination validation
 
@@ -187,6 +187,8 @@ All endpoints are same-origin, use JSON unless SSE, and are scoped to an anonymo
 | GET /api/searches/:id/nodes/:nodeId/options?cursor=&limit= | Inspect the observed outgoing link options in extraction order, statuses and counts; no new provider requests from inspection. |
 | GET /api/searches/:id/history?cursor=&limit= | Page all retained ordered traversal/backtrack events. |
 | GET /api/searches/:id/path?cursor=&limit= | Read ordered successful path metadata/steps; explicit path-unavailable state if not found. |
+
+The current Express route names use `/api/runs`. The start request accepts both article URLs and the article budget; its provider field defaults to `live` and accepts no other value. Requests that explicitly specify `fixture` are invalid. The server constructs MediaWikiProvider internally and never accepts a client-supplied provider implementation.
 
 For SSE, assign monotonic sequence IDs when events are recorded. A client connects after job creation; on first connection replay retained events after its known sequence (or provide snapshot and subsequent events). On reconnect use Last-Event-ID, deduplicate events, detect gaps, and refresh summary/paginated data if replay is too large or unavailable. Snapshot and subscription must be coordinated so no events are lost between them. Keep full retained traversal history separately from the transport buffer. Never include entire adjacency lists, path or tree in every progress event. Use heartbeat, no-cache, disable response buffering where applicable and respect stream backpressure. Slow/disconnected clients must not block DFS or cause unlimited queued writes. On terminal event, client closes its EventSource; it can still inspect via REST. A disconnect is not a failure or cancel by itself; the run remains bounded by its limits.
 

@@ -10,7 +10,7 @@ import {
   FixtureProvider,
   type FixtureArticle,
 } from '../src/providers/fixture-provider.js';
-import { SearchManager } from '../src/services/search-manager.js';
+import { createFixtureSearchManager } from './search-manager-fixture.js';
 
 function identity(pageId: string, title: string): ArticleIdentity {
   return {
@@ -163,9 +163,9 @@ describe('final bounded stress acceptance', () => {
       { identity: source, options },
       { identity: identity('target', 'Destination'), options: [] },
     ];
-    const manager = new SearchManager({
-      createFixtureProvider: () => new FixtureProvider(articles),
-    });
+    const manager = createFixtureSearchManager(
+      () => new FixtureProvider(articles),
+    );
     const handle = manager.start(
       budgetInput('Source', 'Destination', 1),
       'stress-session',

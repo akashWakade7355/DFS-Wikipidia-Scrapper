@@ -188,8 +188,14 @@ export function createRunRouter(
       return;
     }
     try {
-      const { provider, ...input } = parsed.data;
-      const handle = manager.start(input, requestOwner(response), provider);
+      const handle = manager.start(
+        {
+          sourceUrl: parsed.data.sourceUrl,
+          targetUrl: parsed.data.targetUrl,
+          maxArticles: parsed.data.maxArticles,
+        },
+        requestOwner(response),
+      );
       response.status(202).json({ job: handle.job });
     } catch (error) {
       mapError(response, error);

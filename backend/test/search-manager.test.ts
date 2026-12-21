@@ -7,6 +7,7 @@ import {
   SearchManager,
   SearchManagerError,
 } from '../src/services/search-manager.js';
+import { createFixtureSearchManager } from './search-manager-fixture.js';
 
 const input = {
   sourceUrl: 'https://en.wikipedia.org/wiki/Source',
@@ -28,8 +29,12 @@ function delayedLiveProvider(): GraphProvider {
 }
 
 describe('SearchManager', () => {
-  it('runs the shared DFS against a fixture and publishes stored events in order', async () => {
-    const manager = new SearchManager();
+  it('uses the live provider when no provider selection is supplied', async () => {
+    const manager = new SearchManager({
+      liveEnabled: true,
+      liveSettingsStatus: 'validated',
+      createProvider: () => delayedLiveProvider(),
+    });
     const handle = manager.start(input, 'session-a');
     const observed: number[] = [];
     const unsubscribe = manager.subscribe(
@@ -45,20 +50,20 @@ describe('SearchManager', () => {
     const snapshot = manager.get(handle.job.jobId, 'session-a');
     expect(result.status).toBe('found');
     expect(snapshot.job.state).toBe('found');
-    expect(snapshot.job.providerKind).toBe('fixture');
+    expect(snapshot.job.providerKind).toBe('live');
     expect(snapshot.job.metrics.uniqueVisits).toBe(5);
     expect(result.path?.pathClickCount).toBe(2);
     expect(observed).toEqual(snapshot.events.map((event) => event.sequence));
     expect(snapshot.events.at(-1)?.kind).toBe('run_finished');
   });
 
-  it('validates inputs before allocating a run and rejects live mode when disabled', () => {
+  it('validates inputs before allocating a run and rejects when live is disabled', () => {
     const store = new InMemoryRunStore();
     const manager = new SearchManager({ store });
     expect(() =>
       manager.start({ sourceUrl: input.sourceUrl }, 'session-a'),
     ).toThrow(SearchManagerError);
-    expect(() => manager.start(input, 'session-a', 'live')).toThrowError(
+    expect(() => manager.start(input, 'session-a')).toThrowError(
       expect.objectContaining({ code: 'provider_unavailable' }),
     );
     expect(store.size).toBe(0);
@@ -68,10 +73,10 @@ describe('SearchManager', () => {
     const manager = new SearchManager({
       liveEnabled: true,
       liveSettingsStatus: 'validated',
-      createLiveProvider: () => delayedLiveProvider(),
+      createProvider: () => delayedLiveProvider(),
     });
-    const handle = manager.start(input, 'owner-a', 'live');
-    expect(() => manager.start(input, 'owner-a', 'live')).toThrowError(
+    const handle = manager.start(input, 'owner-a');
+    expect(() => manager.start(input, 'owner-a')).toThrowError(
       expect.objectContaining({ code: 'active_job_exists' }),
     );
     expect(() => manager.cancel(handle.job.jobId, 'owner-b')).toThrowError(
@@ -89,10 +94,9 @@ describe('SearchManager', () => {
 
   it('pages entered nodes before terminal finalization and keeps them after cancellation', async () => {
     const slowRoot = { ...backtrackingFixture[0]!, delayMs: 1_000 };
-    const manager = new SearchManager({
-      createFixtureProvider: () =>
-        new FixtureProvider([slowRoot, ...backtrackingFixture.slice(1)]),
-    });
+    const manager = createFixtureSearchManager(
+      () => new FixtureProvider([slowRoot, ...backtrackingFixture.slice(1)]),
+    );
     const handle = manager.start(input, 'session-tree');
     let tree = manager.store.page(handle.job.jobId, 'session-tree', 'nodes');
     for (let attempt = 0; tree.totalCount === 0 && attempt < 20; attempt += 1) {
@@ -119,7 +123,7 @@ describe('SearchManager', () => {
   });
 
   it('stops as incomplete when evidence storage refuses progress records', async () => {
-    const manager = new SearchManager({
+    const manager = createFixtureSearchManager(undefined, {
       store: new InMemoryRunStore({
         maxRecordBytes: 2_400,
         maxTotalBytes: 5_000,
@@ -136,10 +140,8 @@ describe('SearchManager', () => {
   });
 
   it('caps per-run progress subscribers and releases slots on unsubscribe', async () => {
-    const manager = new SearchManager({
+    const manager = createFixtureSearchManager(undefined, {
       maxSubscribersPerJob: 1,
-      createFixtureProvider: () =>
-        new FixtureProvider(backtrackingFixture, { resolveDelayMs: 20 }),
     });
     const handle = manager.start(input, 'session-a');
     const unsubscribe = manager.subscribe(

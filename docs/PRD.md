@@ -4,17 +4,19 @@
 |---|---|
 | Project | WikiPath — Wikipedia Graph Explorer |
 | Document | PRD.md |
-| Version | 1.2 |
-| Status | Approved — revised MVP requirements baseline |
+| Version | 1.3 |
+| Status | Owner-authorized runtime provider update |
 | Project owner | The student building WikiPath |
 | Primary algorithm | Depth-First Search (DFS) |
 | Initial test | Film → Marvel Comics |
 
-> This document defines **what** WikiPath must do and **why**. Technical implementation, visual specifications, coding rules, task sequencing and development memory belong in the other project documents. No application code has been written.
+> This document defines **what** WikiPath must do and **why**. Technical implementation, visual specifications, coding rules, task sequencing and development memory belong in the other project documents.
 
 ## 1. Product overview
 
 WikiPath is an educational web application that treats Wikipedia as a directed graph. Every eligible article is a vertex, and every eligible hyperlink from one article to another is a directed edge. Instead of manually clicking through Wikipedia, a student supplies **both a source article and a destination article**. WikiPath extracts hyperlinks and applies DFS to discover a route. The MVP is a source-to-destination Path Finder with two primary result views: the DFS exploration tree and the exact navigation hierarchy.
+
+The only runtime search source is Live English Wikipedia. The user interface has no provider selector, and the search API defaults to Live Wikipedia while rejecting explicit fixture-provider requests. Deterministic fixture data remains internal to automated testing and is not available as an application mode.
 
 The product is inspired by Satya sir's classroom assignment:
 - Starting with a Wikipedia page, follow its first eligible unvisited hyperlink, continue deeper, then backtrack when no eligible unvisited link remains.
@@ -197,7 +199,7 @@ The interface should be beginner-friendly and focus on understanding the algorit
 - Show a prominent outcome, path clicks and visited count separately, clickable article URLs, and a short explanation of what DFS did.
 - Distinguish root, current, visited, backtracked and target states with labels or shapes as well as color.
 - Support readable desktop and mobile layouts, keyboard navigation, accessible contrast and responsive handling of long article titles.
-- Clearly label simulated demonstrations, cached data and live runs; do not present invented statistics as real observations.
+- Runtime searches use Live Wikipedia only, with cached retrieval identified where applicable. Fixture data is internal to automated tests and must never be presented as a live result.
 
 Specific colors, typography, layouts and motion behavior will be established in DESIGN.md.
 

@@ -11,17 +11,12 @@ test('requires both valid English Wikipedia article URLs', async ({ page }) => {
   const providerConfiguration = await page.request
     .get('/api/health')
     .then((response) => response.json());
-  const liveProvider = page.getByRole('radio', { name: 'Live Wikipedia' });
-  if (providerConfiguration.liveEnabled) {
-    await expect(liveProvider).toBeEnabled();
-    await liveProvider.check();
-    await expect(
-      page.getByText(/at most 100 API requests per run/),
-    ).toBeVisible();
-    await page.getByRole('radio', { name: 'Fixture demo' }).check();
-  } else {
-    await expect(liveProvider).toBeDisabled();
-  }
+  expect(providerConfiguration.liveEnabled).toBe(true);
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByText('Fixture demo', { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText(/at most 100 API requests per run/),
+  ).toBeVisible();
   await page
     .getByLabel('Source article URL')
     .fill('https://en.wikipedia.org/wiki/Source');
@@ -35,6 +30,40 @@ test('requires both valid English Wikipedia article URLs', async ({ page }) => {
   await expect(start).toBeEnabled();
   await page.getByLabel('Maximum unique articles').fill('0');
   await expect(start).toBeDisabled();
+});
+
+test('does not offer a fixture fallback when Live Wikipedia is unavailable', async ({
+  page,
+}) => {
+  await page.route('**/api/health', (route) =>
+    route.fulfill({
+      json: {
+        status: 'ok',
+        liveEnabled: false,
+        liveOperationalLimits: {
+          maxRequests: 100,
+          requestTimeoutMs: 15_000,
+          minRequestIntervalMs: 1_000,
+          maxRunDurationMs: 180_000,
+          maxResponseBytes: 5_000_000,
+        },
+      },
+    }),
+  );
+  await page.goto('/');
+
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByText('Fixture demo', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Live Wikipedia is unavailable/)).toBeVisible();
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/Source');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Destination');
+  await expect(
+    page.getByRole('button', { name: 'Start search' }),
+  ).toBeDisabled();
 });
 
 test('runs a fixture-backed search and shows progress, tree and exact path', async ({

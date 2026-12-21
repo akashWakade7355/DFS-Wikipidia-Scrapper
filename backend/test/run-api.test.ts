@@ -5,7 +5,7 @@ import { backtrackingFixture } from '../src/providers/fixtures.js';
 import { createApp } from '../src/app.js';
 import { InMemoryRunStore } from '../src/services/in-memory-run-store.js';
 import { LocalSessionManager } from '../src/services/local-session-manager.js';
-import { SearchManager } from '../src/services/search-manager.js';
+import { createFixtureSearchManager } from './search-manager-fixture.js';
 
 const searchInput = {
   sourceUrl: 'https://en.wikipedia.org/wiki/Source',
@@ -22,7 +22,7 @@ function sameOrigin<T extends { set: (name: string, value: string) => T }>(
 describe('run REST API', () => {
   it('starts a fixture run and exposes paged recorded results', async () => {
     const app = createApp({
-      manager: new SearchManager(),
+      manager: createFixtureSearchManager(),
       sessions: new LocalSessionManager(),
     });
     const client = request.agent(app);
@@ -93,7 +93,7 @@ describe('run REST API', () => {
   });
 
   it('isolates runs by session and requires same-origin mutation headers', async () => {
-    const app = createApp();
+    const app = createApp({ manager: createFixtureSearchManager() });
     const owner = request.agent(app);
     const stranger = request.agent(app);
     await owner.get('/api/session').expect(200);
@@ -114,10 +114,14 @@ describe('run REST API', () => {
   });
 
   it('returns explicit input, identifier, page, path and unknown-route errors', async () => {
-    const app = createApp();
+    const app = createApp({ manager: createFixtureSearchManager() });
     const client = request.agent(app);
     await sameOrigin(client.post('/api/runs'))
       .send({ sourceUrl: searchInput.sourceUrl })
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe('invalid_input'));
+    await sameOrigin(client.post('/api/runs'))
+      .send({ ...searchInput, provider: 'fixture' })
       .expect(400)
       .expect(({ body }) => expect(body.code).toBe('invalid_input'));
     await client.get('/api/runs/invalid').expect(400);
@@ -140,7 +144,9 @@ describe('run REST API', () => {
   });
 
   it('bounds JSON requests and reports malformed or oversized bodies', async () => {
-    const client = request.agent(createApp());
+    const client = request.agent(
+      createApp({ manager: createFixtureSearchManager() }),
+    );
     await client
       .post('/api/runs')
       .set('Host', '127.0.0.1')
@@ -156,10 +162,9 @@ describe('run REST API', () => {
   });
 
   it('cancels an owned active run and keeps its partial result inspectable', async () => {
-    const manager = new SearchManager({
-      createFixtureProvider: () =>
-        new FixtureProvider(backtrackingFixture, { resolveDelayMs: 80 }),
-    });
+    const manager = createFixtureSearchManager(
+      () => new FixtureProvider(backtrackingFixture, { resolveDelayMs: 80 }),
+    );
     const client = request.agent(createApp({ manager }));
     const start = await sameOrigin(client.post('/api/runs'))
       .send(searchInput)
@@ -180,8 +185,8 @@ describe('run REST API', () => {
   });
 
   it('reports fixture retrieval failures as incomplete over REST and SSE', async () => {
-    const manager = new SearchManager({
-      createFixtureProvider: () =>
+    const manager = createFixtureSearchManager(
+      () =>
         new FixtureProvider(backtrackingFixture, {
           failures: {
             'page:3': {
@@ -190,7 +195,7 @@ describe('run REST API', () => {
             },
           },
         }),
-    });
+    );
     const client = request.agent(createApp({ manager }));
     const start = await sameOrigin(client.post('/api/runs'))
       .send(searchInput)
@@ -212,7 +217,7 @@ describe('run REST API', () => {
 
   it('distinguishes expired records from unknown run IDs', async () => {
     let now = Date.parse('2026-12-19T10:00:00.000Z');
-    const manager = new SearchManager({
+    const manager = createFixtureSearchManager(undefined, {
       store: new InMemoryRunStore({ retentionMs: 100, now: () => now }),
       now: () => new Date(now),
     });

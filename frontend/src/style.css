@@ -139,31 +139,6 @@ button {
 .budget-label {
   max-width: 280px;
 }
-.provider-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.provider-picker legend {
-  margin-bottom: 8px;
-  font-size: 14px;
-  font-weight: 650;
-}
-.form-panel .provider-picker label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 550;
-}
-.provider-picker input[type='radio'] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--brand);
-}
 .helper {
   font-size: 13px;
   color: var(--secondary-text);

@@ -44,7 +44,6 @@ const PAGE_SIZE = 50;
 const NODE_WINDOW = 100;
 type Page<T> = { items: T[]; nextCursor: string | null; totalCount: number };
 type RunResponse = { job: SearchJob };
-type ProviderSelection = 'fixture' | 'live';
 type ProviderConfiguration = {
   liveEnabled: boolean;
   liveOperationalLimits: OperationalLimits;
@@ -117,8 +116,8 @@ function App() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [budget, setBudget] = useState(1000);
-  const [provider, setProvider] = useState<ProviderSelection>('fixture');
   const [liveEnabled, setLiveEnabled] = useState(false);
+  const [liveConfigurationLoaded, setLiveConfigurationLoaded] = useState(false);
   const [liveOperationalLimits, setLiveOperationalLimits] =
     useState<OperationalLimits | null>(null);
   const [job, setJob] = useState<SearchJob | null>(null);
@@ -166,11 +165,13 @@ function App() {
         );
         setLiveEnabled(configuration.liveEnabled);
         setLiveOperationalLimits(limits);
+        setLiveConfigurationLoaded(true);
       })
       .catch(() => {
         if (cancelled) return;
         setLiveEnabled(false);
         setLiveOperationalLimits(null);
+        setLiveConfigurationLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -587,6 +588,12 @@ function App() {
       setError('Article budget must be an integer between 1 and 100,000.');
       return;
     }
+    if (!liveEnabled) {
+      setError(
+        'Live Wikipedia is unavailable. Check the backend contact and live access configuration.',
+      );
+      return;
+    }
     clearTraversalCues();
     setHasManuallyMoved(false);
     setBusy(true);
@@ -599,7 +606,6 @@ function App() {
           sourceUrl,
           targetUrl,
           maxArticles: budget,
-          provider,
         }),
       });
       setJob(result.job);
@@ -758,38 +764,12 @@ function App() {
                 onChange={(event) => setBudget(Number(event.target.value))}
               />
             </label>
-            <fieldset className="provider-picker">
-              <legend>Search source</legend>
-              <label>
-                <input
-                  aria-label="Fixture demo"
-                  type="radio"
-                  name="provider"
-                  value="fixture"
-                  checked={provider === 'fixture'}
-                  onChange={() => setProvider('fixture')}
-                />
-                Fixture demo
-              </label>
-              <label>
-                <input
-                  aria-label="Live Wikipedia"
-                  type="radio"
-                  name="provider"
-                  value="live"
-                  checked={provider === 'live'}
-                  disabled={!liveEnabled}
-                  onChange={() => setProvider('live')}
-                />
-                Live Wikipedia
-              </label>
-            </fieldset>
             <p className="helper" role="status">
-              {provider === 'live' && liveEnabled && liveOperationalLimits
-                ? `Live request safeguards: at most ${liveOperationalLimits.maxRequests} API requests per run, one active run and one request at a time; at least ${liveOperationalLimits.minRequestIntervalMs.toLocaleString()} ms between requests, ${liveOperationalLimits.requestTimeoutMs / 1_000}s per request and ${liveOperationalLimits.maxRunDurationMs / 60_000} min per run.`
-                : liveEnabled
-                  ? 'Fixture demo uses synthetic data and sends no Wikipedia requests. Select Live Wikipedia to search real articles.'
-                  : 'Fixture demo uses synthetic data and sends no Wikipedia requests. Live Wikipedia is disabled until the backend has a project contact and live access enabled.'}
+              {!liveConfigurationLoaded
+                ? 'Checking Live Wikipedia configuration…'
+                : liveEnabled && liveOperationalLimits
+                  ? `Live Wikipedia request safeguards: at most ${liveOperationalLimits.maxRequests} API requests per run, one active run and one request at a time; at least ${liveOperationalLimits.minRequestIntervalMs.toLocaleString()} ms between requests, ${liveOperationalLimits.requestTimeoutMs / 1_000}s per request and ${liveOperationalLimits.maxRunDurationMs / 60_000} min per run.`
+                  : 'Live Wikipedia is unavailable. Configure the backend project contact and enable live access to start a search.'}
             </p>
             {error && (
               <p className="error" role="alert">
@@ -801,6 +781,7 @@ function App() {
               type="submit"
               disabled={
                 busy ||
+                !liveEnabled ||
                 !validArticleUrl(sourceUrl) ||
                 !validArticleUrl(targetUrl) ||
                 !Number.isInteger(budget) ||

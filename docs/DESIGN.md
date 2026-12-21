@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Document | DESIGN.md |
-| Version | 1.0 |
-| Status | Approved — UI/UX design baseline |
-| Requirements baseline | PRD.md v1.2 |
-| Technical baseline | ARCHITECTURE.md v1.0 |
+| Version | 1.1 |
+| Status | Owner-authorized runtime provider update |
+| Requirements baseline | PRD.md v1.3 |
+| Technical baseline | ARCHITECTURE.md v1.1 |
 | Scope | MVP: strict source-to-destination DFS Path Finder |
 | Visual direction | Adaptive light/dark, graph-first technical workspace with vertical results and event-driven traversal animation |
 
@@ -107,6 +107,7 @@ Only source and destination are required user-entered input fields; maximum arti
 - Labels: Source article URL, Destination article URL, Maximum unique articles.
 - Both URL fields have clear required indicators; use type/url and accessible descriptive help, paste-friendly controls and full-value interaction even when a long URL is visually shortened.
 - Budget accepts integer 1–100,000, with explicit default. Applicable live request/time limits and data-source constraints are displayed near Start; distinguish requested article budget from operational caps.
+- Live Wikipedia is the only runtime search source. Do not display a provider or demo selector; show an actionable unavailable message and disable Start if live access is not configured.
 - Enable Start only when local shape checks pass on both URLs and budget. Resolve article identities on the backend after Start; display a brief Validating state, actionable missing/invalid URL messages and provider-error states.
 - About DFS is a small nonessential educational explanation, expandable inline; not a separate feature or route. Avoid mandatory tutorials.
 - Use plain CTA “Start search”. Show “Validating…” / “Starting…” while a request is pending, not an endless spinner. Prevent duplicate starts. Restore inputs after invalid validation and focus the first invalid field or error summary.
@@ -145,7 +146,7 @@ All names and metrics in this wireframe are illustrative. Actual UI values come 
 
 ### Live header and metrics
 
-The run header displays source → destination, DFS, source type (live, fixture, cached where relevant), connection/wait status and Cancel. Canonical article titles replace input URLs once resolved; allow inspection of original and canonical URLs. Keep configuration read-only during the active run; changing inputs requires cancellation or a new completed-state search.
+The run header displays source → destination, DFS, Live Wikipedia source, connection/wait status and Cancel. Canonical article titles replace input URLs once resolved; allow inspection of original and canonical URLs. Keep configuration read-only during the active run; changing inputs requires cancellation or a new completed-state search. Cached retrieval may be identified in detail where relevant.
 
 Show four primary live counters: unique articles visited / requested limit, current DFS depth, normal backtracks, elapsed time. Show provider waiting, network requests, failed retrievals and operational limits as compact secondary details where relevant, not decorative tiles. An optional thin article-budget utilization meter must be labelled as budget used, never percent probability of finding a path or percent completion. Do not display a predicted remaining time without reliable data.
 
@@ -367,8 +368,8 @@ Components consume shared application contracts. They do not implement graph tra
 - [ ] Long or wide trees and deep paths remain inspectable through bounded loading/pagination; no full-graph rendering.
 - [ ] Desktop and mobile widths have no unwanted horizontal page overflow, clipping or overlapping controls; keyboard and reduced-motion behavior pass checks.
 - [ ] Text, states, focus and essential graph marks pass contrast/accessibility review; no meaning is color-only.
-- [ ] Mock/fixture results are labelled and never represented as live Wikimedia outcomes.
-- [ ] UI implements PRD v1.2 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
+- [ ] Runtime searches use Live Wikipedia only; internal mock/fixture providers are reachable only through automated test injection and never through the frontend or public API.
+- [ ] UI implements PRD v1.3 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
 
 ## 13. Approved design decisions and change control
 

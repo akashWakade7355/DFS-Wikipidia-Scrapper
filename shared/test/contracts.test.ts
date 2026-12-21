@@ -5,6 +5,7 @@ import {
   NavigationPathSchema,
   PROVISIONAL_LIVE_SETTINGS,
   SearchInputSchema,
+  StartSearchRequestSchema,
   TraversalEventSchema,
 } from '../src/index.js';
 
@@ -49,6 +50,22 @@ describe('shared runtime contracts', () => {
       SearchInputSchema.parse({ ...input, maxArticles: MAX_ARTICLE_BUDGET })
         .maxArticles,
     ).toBe(MAX_ARTICLE_BUDGET);
+  });
+
+  it('defaults searches to Live Wikipedia and rejects fixture mode', () => {
+    const input = {
+      sourceUrl: 'https://en.wikipedia.org/wiki/A',
+      targetUrl: 'https://en.wikipedia.org/wiki/B',
+    };
+
+    expect(StartSearchRequestSchema.parse(input)).toMatchObject({
+      provider: 'live',
+      maxArticles: DEFAULT_ARTICLE_BUDGET,
+    });
+    expect(
+      StartSearchRequestSchema.safeParse({ ...input, provider: 'fixture' })
+        .success,
+    ).toBe(false);
   });
 
   it('rejects unsupported URL shapes at the shared boundary', () => {

@@ -5,8 +5,8 @@
 | Document | RULES.md |
 | Version | 1.0 |
 | Status | Approved — development rules baseline |
-| Product baseline | PRD.md v1.2 |
-| Architecture baseline | ARCHITECTURE.md v1.0 |
+| Product baseline | PRD.md v1.3 |
+| Architecture baseline | ARCHITECTURE.md v1.1 |
 | Design baseline | DESIGN.md v1.0 |
 | Applies to | All human and AI-assisted MVP development |
 

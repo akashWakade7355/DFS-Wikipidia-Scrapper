@@ -76,20 +76,22 @@ export const emptySearchProfile = (): SearchProfile => ({
   extractedLinksCacheHits: 0,
 });
 
-export const SearchInputSchema = z.object({
-  sourceUrl: ArticleUrlSchema,
-  targetUrl: ArticleUrlSchema,
-  maxArticles: z
-    .number()
-    .int()
-    .min(MIN_ARTICLE_BUDGET)
-    .max(MAX_ARTICLE_BUDGET)
-    .default(DEFAULT_ARTICLE_BUDGET),
-});
+export const SearchInputSchema = z
+  .object({
+    sourceUrl: ArticleUrlSchema,
+    targetUrl: ArticleUrlSchema,
+    maxArticles: z
+      .number()
+      .int()
+      .min(MIN_ARTICLE_BUDGET)
+      .max(MAX_ARTICLE_BUDGET)
+      .default(DEFAULT_ARTICLE_BUDGET),
+  })
+  .strict();
 export type SearchInput = z.infer<typeof SearchInputSchema>;
 
 export const StartSearchRequestSchema = SearchInputSchema.extend({
-  provider: z.enum(['fixture', 'live']).default('fixture'),
+  provider: z.literal('live').default('live'),
 });
 export type StartSearchRequest = z.infer<typeof StartSearchRequestSchema>;
 

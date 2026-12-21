@@ -23,7 +23,9 @@ const slowSource: FixtureArticle = {
   delayMs: 10_000,
 };
 const manager = new SearchManager({
-  createFixtureProvider: () =>
+  liveEnabled: true,
+  liveSettingsStatus: 'validated',
+  createProvider: () =>
     new FixtureProvider([...backtrackingFixture, slowSource]),
 });
 const app = createApp({ manager });

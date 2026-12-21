@@ -11,11 +11,11 @@
 ## Current snapshot
 
 - G0 passed on 2026-12-19. The owner authorized T01–T08, T09–T18, T19–T22, T23–T26, and T27–T30. All 30 implementation tasks and gates G1–G7 are verified complete as of 2026-12-20.
-- Planning baselines reviewed in this workspace: PRD v1.2; ARCHITECTURE, DESIGN, RULES and TASKS v1.0; root AGENTS.md v1.0. No material scope or architecture conflict found. TASKS and this file now record the authorization.
-- Implementation progress: T01–T30 complete; G1–G7 passed. The frontend remains on Fixture demo by default. Live Wikipedia is an explicit selection and is enabled in the ignored local `.env` with the owner-supplied contact; the contact value is intentionally not recorded here.
-- The original M7 release is recorded in commit `27d57c1`. The owner-authorized performance and partial-result follow-up in this workspace is local and uncommitted; `.env` remains ignored and excluded from tracked files.
+- Planning baselines reviewed in this workspace: PRD v1.3; ARCHITECTURE and DESIGN v1.1; RULES v1.0; TASKS v1.1; root AGENTS.md v1.1. T01–T30 and G1–G7 remain complete.
+- Runtime search source is Live Wikipedia only. The frontend has no provider selector, omitted provider selection resolves to live, and public fixture requests are rejected. FixtureProvider remains available only through internal test injection. The ignored local `.env` is preserved and continues to carry the owner-supplied contact; the contact value is intentionally not recorded here.
+- The original M7 release is recorded in commit `27d57c1`. The owner-authorized performance and live-only provider follow-ups in this workspace are local and uncommitted; `.env` remains ignored and excluded from tracked files.
 - Local release runs from `npm start` after `npm run build`, binding to `127.0.0.1:3001` by default. Development remains `npm run dev` at `127.0.0.1:5173`. The release is local-only; public deployment was not authorized.
-- Known non-blocking constraints: a fully materialized 100,000-node DFS result used about 449 MiB additional RSS; the 8 MB/run and 32 MB aggregate in-memory store can stop a larger retained run as incomplete. `npm audit` still reports 4 moderate transitive `css-what`/Cheerio findings and 1 low Windows-only `esbuild` development-server finding. The final production JavaScript bundle from this follow-up build is 532.35 kB minified, over Vite's 500 kB warning threshold. The previous G7 release measurement (530.45 kB) remains recorded below. Details and observed checks are below and in README.
+- Known non-blocking constraints: a fully materialized 100,000-node DFS result used about 449 MiB additional RSS; the 8 MB/run and 32 MB aggregate in-memory store can stop a larger retained run as incomplete. `npm audit` still reports 4 moderate transitive `css-what`/Cheerio findings and 1 low Windows-only `esbuild` development-server finding. The latest production JavaScript bundle is 531.85 kB minified, over Vite's 500 kB warning threshold. Earlier G7 and performance-follow-up measurements (530.45 kB and 532.35 kB) remain in their dated records. Details and observed checks are below and in README.
 - Owner-authorized performance follow-up: live request profiling, batched/cached identity resolution, retained partial trees, and exact terminal reasons are implemented and verified below. Fast Search remains a proposal only; it would reorder candidates and impose a depth cutoff, so it needs separate owner authorization.
 
 ## Verified task log
@@ -157,6 +157,15 @@
 - Fast Search is not implemented. Proposed as a separate, explicit destination-aware DFS with a maximum depth: candidate ranking would reorder observed links, so it could return a different first route than strict DFS; the depth cutoff could miss a route found by deeper strict DFS. Requires separate owner authorization and acceptance criteria.
 - Changed files: backend DFS/provider/resolver/scheduler/store/search-manager; their corresponding provider/algorithm/store/manager tests; shared contracts; frontend terminal profile/reason display; E2E cancellation assertion. `docs/TASKS.md` records the controlled/live measures and proposal. README was not changed because this follow-up did not change startup or existing product usage instructions.
 - Next action: review the verified changes and Fast Search proposal with the owner. Do not implement the alternate traversal mode without separate authorization.
+
+### Post-release Live Wikipedia-only provider follow-up (owner-authorized, complete, 2026-12-20)
+
+- Removed the source radio group and fixture-specific instructional text from the frontend. Live configuration status and request safeguards remain visible, and Start is disabled when live access is unavailable. Existing source/destination inputs and responsive layout remain intact.
+- Tightened the shared start-request schema to default `provider` to `live` and reject fixture/unknown provider values. SearchManager no longer has a fixture selection or default fixture provider; its default factory constructs MediaWikiProvider. Tests inject FixtureProvider through a dedicated test helper.
+- Added tests for omitted selection using the live provider factory, explicit fixture rejection at the shared/API boundary, and the absence of provider radios/Fixture Demo in Playwright. A browser test also confirms Start is disabled when live access is unavailable. Existing fixture-backed DFS/API/SSE/stress tests remain deterministic.
+- Preserved request caps, pacing, timeouts, retries, cancellation, article budget, event streaming, traversal order, React Flow and exact route behavior. No live Wikipedia request was made, and the ignored `.env` was not edited.
+- Commands/results: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (16 files / 103 tests), `npm run test:e2e` (6 journeys), `npm run build`, and `git diff --check` — passed. Build reports the existing Zod annotation notices and a 531.85 kB minified chunk warning. The initial unprivileged focused API/SSE run was blocked by loopback `listen EPERM`; the escalated focused rerun passed (5 files / 27 tests).
+- No commit or push. No implementation task IDs were added or changed.
 
 ### T01 — Initialize the workspace and toolchain (complete, 2026-12-19)
 

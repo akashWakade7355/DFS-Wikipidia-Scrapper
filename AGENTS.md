@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.0 (approved — repository-level coding agent instructions)
+**Version:** 1.1 (owner-authorized runtime provider update)
 **Scope:** Entire WikiPath repository.
-**Current phase:** M4 — Backend and realtime (T14–T18 authorized and in progress; stop after T18).
+**Current phase:** Post-release follow-up — Live Wikipedia is the only runtime provider.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -66,7 +66,7 @@ Expected organization (create as needed through approved tasks):
 - `tests/` — deterministic fixtures, unit, integration and end-to-end tests
 - root `AGENTS.md`, README, workspace configuration, lockfile and sample environment configuration
 
-The backend owns traversal, run lifecycle, truthful metrics and event records. The GraphProvider abstraction owns graph retrieval. A FixtureProvider and MediaWikiProvider drive the same DFS; fixture results are explicitly labelled. The frontend renders authoritative data and never implements a second crawler or DFS. Keep job management, stores, routes, UI and domain logic separate.
+The backend owns traversal, run lifecycle, truthful metrics and event records. The GraphProvider abstraction owns graph retrieval. MediaWikiProvider is the only runtime provider; FixtureProvider may be injected by automated tests to drive the same DFS and its results must be explicitly labelled. Do not expose fixture selection through the frontend or public API. The frontend renders authoritative data and never implements a second crawler or DFS. Keep job management, stores, routes, UI and domain logic separate.
 
 ## 5. Responsible retrieval, security and bounded resources
 
@@ -81,9 +81,9 @@ Read ARCHITECTURE §§4, 6, 7, 10 and RULES §§4, 6–7 before provider/API wor
 
 ## 6. UI rules
 
-Follow DESIGN v1.0: adaptive system light/dark theme without resetting active run state; top-down bounded React Flow exploration tree, side inspector on desktop and a separate full-width vertical path below; stacked layout on narrower screens. Preserve access to recorded branches, options and ordered history. Distinguish states with labels/shape/style as well as color. Exact path must remain accessible even for very long routes through bounded/paged presentation.
+Follow DESIGN v1.1: adaptive system light/dark theme without resetting active run state; top-down bounded React Flow exploration tree, side inspector on desktop and a separate full-width vertical path below; stacked layout on narrower screens. Preserve access to recorded branches, options and ordered history. Distinguish states with labels/shape/style as well as color. Exact path must remain accessible even for very long routes through bounded/paged presentation.
 
-Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake live progress; fixture/cached/live sources must be truthfully distinguished.
+Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake live progress; runtime searches use Live Wikipedia, and any internal test fixture provenance remains truthfully labelled.
 
 ## 7. Required work loop
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-Initial status at finalization: all seven planning files approved, M0 active while implementation handoff and explicit start authorization remain pending, all T01–T30 pending, and the owner expressly instructed us not to start application development yet. This initial note is historical. On 2026-12-19, the owner authorized T01–T08 and later T09–T18 in the implementation workspace. G1, G2 and G3 are recorded as passed; G4 is in progress. Live Wikipedia requests remain disabled until the owner supplies the project contact. T19 and later frontend tasks are not authorized in this module. Consult current TASKS and MEMORY before further work.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30 and G1–G7 are complete. The owner has authorized the post-release runtime provider update: Live Wikipedia only in the application, with fixture providers retained for deterministic automated tests. Preserve the existing `.env`; do not commit or push unless separately authorized.
 
 ## 10. Finalization
 
-The owner approved version 1.0 and all recommended instructions on 2026-12-19. This file consolidates the six approved project documents without introducing new scope or technical stack. All seven planning documents are finalized. Update MEMORY and TASKS to reflect only verified planning progress; do not mark any implementation task complete. The owner explicitly withheld permission to start application development. Approval of this file alone never authorizes coding.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and the post-release Live Wikipedia-only provider update. Current verified implementation state and checks belong in TASKS.md and MEMORY.md. This file does not independently authorize work beyond the owner's current instructions.

@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.0 |
-| Status | Approved — development roadmap baseline |
+| Version | 1.1 |
+| Status | Owner-authorized runtime provider update |
 | Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
-| Baselines | PRD.md v1.2; ARCHITECTURE.md v1.0; DESIGN.md v1.0; RULES.md v1.0 |
+| Baselines | PRD.md v1.3; ARCHITECTURE.md v1.1; DESIGN.md v1.1; RULES.md v1.0 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 26/30 implementation tasks complete |
-| Current milestone | M6 complete — stop after G6 pending further authorization |
-| Start authorization | GRANTED — T01–T18, T19–T22, and T23–T26 authorized on 2026-12-19 |
+| Current implementation progress | 30/30 implementation tasks complete |
+| Current milestone | M7 complete; owner-authorized provider follow-up verified |
+| Start authorization | GRANTED — T01–T30 authorized through 2026-12-20; post-release provider follow-ups separately owner-authorized |
 
 ## 1. Purpose and execution policy
 
@@ -261,6 +261,17 @@ The owner requested a focused performance and partial-result correction after re
 - **Small live samples:** a repeat `Earth` → `Planet Earth (disambiguation)` search found the same one-click route in 3 requests, with 2 visits, 1 identity-cache hit and 3,577 ms elapsed (940 ms resolution, 301 ms parsing, 587 ms scheduler wait and 2,661 ms network time). The prior same-route smoke used 4 requests and took 4,249 ms; live response variability means these two observations are not a latency guarantee. A `Film` → `Marvel Comics` run at budget 1 used 3 requests, recorded 1 visit and 1 examined link, and ended with the exact reason `Destination not found within 1 article visits`; it made no route claim. No large live crawl was run, and the configured responsible limits were unchanged.
 - **Verification:** `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (16 files / 102 tests), `npm run test:e2e` (5 journeys), `npm run build` and `git diff --check` passed. Browser coverage confirms cancelled searches retain a partial tree; deterministic tests cover cached/batched resolution, unchanged option order, request timeout wording, exact request caps, and timeout cleanup without invented backtracks. The build retains the existing 532.35 kB minified JS chunk warning and Zod annotation notices.
 - **Fast Search proposal — not implemented:** add an explicitly selected, separate depth-bounded DFS mode with destination-aware candidate ranking. It would change traversal order by prioritizing links estimated to lead toward the destination, so its first returned route could differ from strict DFS. Its depth cap could also stop before a route that strict DFS would find deeper, and its route would not be described as the first route in original link order. Any implementation needs separate mode labelling, metrics, acceptance tests and explicit owner authorization; the strict DFS mode remains unchanged.
+
+## Post-release Live Wikipedia-only provider follow-up — 2026-12-20 (outside T01–T30)
+
+The owner authorized removing Fixture Demo from runtime use while preserving deterministic test providers. This follow-up changes neither the strict DFS algorithm nor Wikimedia request limits.
+
+- Removed the frontend source selector, fixture instructions and associated empty layout space. Live access availability and the existing request safeguards remain visible; Start is disabled when live access is unavailable.
+- The public start request defaults its provider field to `live` and rejects `fixture`. SearchManager now creates MediaWikiProvider as its default and only runtime provider. FixtureProvider remains available only through internal test dependency injection.
+- Updated shared and backend contract/lifecycle/API tests to assert live-by-default behavior, fixture-mode request rejection and unchanged fixture-backed deterministic traversal tests. Updated Playwright to assert that provider radio controls and Fixture Demo are absent and that Start remains disabled without live configuration.
+- Preserved the local `.env`, request pacing, request/time/response limits, retry behavior, cancellation, article budget, SSE, DFS ordering, React Flow and exact path behavior.
+- Verification: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (16 files / 103 tests), `npm run test:e2e` (6 journeys), `npm run build`, and `git diff --check` passed. Build keeps existing Zod annotation notices and a 531.85 kB minified JS chunk warning. No live Wikipedia request was made.
+- No T01–T30 task status changed. No commit or push was performed.
 
 ## 11. Acceptance traceability
 

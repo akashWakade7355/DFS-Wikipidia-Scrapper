@@ -7,7 +7,7 @@ import {
 } from '../src/providers/fixture-provider.js';
 import { createApp } from '../src/app.js';
 import { LocalSessionManager } from '../src/services/local-session-manager.js';
-import { SearchManager } from '../src/services/search-manager.js';
+import { createFixtureSearchManager } from './search-manager-fixture.js';
 
 const sourceUrl = 'https://en.wikipedia.org/wiki/Page_0';
 
@@ -59,7 +59,7 @@ function eventIds(body: string): number[] {
 
 describe('SSE progress stream', () => {
   it('replays ordered events after Last-Event-ID and closes at terminal state', async () => {
-    const manager = new SearchManager();
+    const manager = createFixtureSearchManager();
     const app = createApp({ manager, sessions: new LocalSessionManager() });
     const client = request.agent(app);
     const session = await client.get('/api/session').expect(200);
@@ -101,9 +101,9 @@ describe('SSE progress stream', () => {
 
   it('uses a bounded sync hint when replay is larger than the stream window', async () => {
     const fixture = chainFixture(170);
-    const manager = new SearchManager({
-      createFixtureProvider: () => new FixtureProvider(fixture),
-    });
+    const manager = createFixtureSearchManager(
+      () => new FixtureProvider(fixture),
+    );
     const app = createApp({ manager, sessions: new LocalSessionManager() });
     const client = request.agent(app);
     const session = await client.get('/api/session').expect(200);
@@ -137,9 +137,9 @@ describe('SSE progress stream', () => {
   it('uses a bounded sync hint for an event larger than the stream limit', async () => {
     const fixture = chainFixture(2);
     fixture[0]!.options[0]!.optionId = 'x'.repeat(70_000);
-    const manager = new SearchManager({
-      createFixtureProvider: () => new FixtureProvider(fixture),
-    });
+    const manager = createFixtureSearchManager(
+      () => new FixtureProvider(fixture),
+    );
     const app = createApp({ manager, sessions: new LocalSessionManager() });
     const client = request.agent(app);
     const session = await client.get('/api/session').expect(200);
@@ -165,7 +165,7 @@ describe('SSE progress stream', () => {
   });
 
   it('rejects malformed replay IDs and never streams another owner’s events', async () => {
-    const app = createApp();
+    const app = createApp({ manager: createFixtureSearchManager() });
     const owner = request.agent(app);
     const stranger = request.agent(app);
     await owner.get('/api/session').expect(200);

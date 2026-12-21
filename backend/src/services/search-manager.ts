@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_ARTICLE_BUDGET,
-  OperationalLimitsSchema,
-  PROVISIONAL_LIVE_SETTINGS,
   SearchInputSchema,
   SearchMetricsSchema,
   emptySearchProfile,
@@ -12,8 +10,6 @@ import {
   type TraversalEvent,
 } from '@wikipath/shared';
 import { runDepthFirstSearch, type DfsResult } from '../algorithms/dfs.js';
-import { backtrackingFixture } from '../providers/fixtures.js';
-import { FixtureProvider } from '../providers/fixture-provider.js';
 import { MediaWikiProvider } from '../providers/mediawiki-provider.js';
 import type { GraphProvider } from '../providers/graph-provider.js';
 import {
@@ -27,7 +23,6 @@ import {
   resolveMediaWikiConfiguration,
 } from './wikipedia-config.js';
 
-export type SearchProviderSelection = 'fixture' | 'live';
 export type SearchManagerErrorCode =
   'invalid_input' | 'active_job_exists' | 'provider_unavailable';
 
@@ -44,11 +39,9 @@ export class SearchManagerError extends Error {
 
 export interface SearchManagerOptions {
   store?: InMemoryRunStore;
-  fixtureLimits?: unknown;
   liveEnabled?: boolean;
   liveSettingsStatus?: 'validated' | 'provisional_unvalidated';
-  createFixtureProvider?: (runId: string) => GraphProvider;
-  createLiveProvider?: (runId: string) => GraphProvider;
+  createProvider?: (runId: string) => GraphProvider;
   maxSubscribersPerJob?: number;
   now?: () => Date;
 }
@@ -66,19 +59,12 @@ interface ActiveRun {
   completion: Promise<DfsResult>;
 }
 
-const DEFAULT_FIXTURE_LIMITS = OperationalLimitsSchema.parse({
-  ...PROVISIONAL_LIVE_SETTINGS.limits,
-  minRequestIntervalMs: 0,
-});
-
 export class SearchManager {
   readonly store: InMemoryRunStore;
-  private readonly fixtureLimits;
   private readonly liveEnabled: boolean;
   private readonly liveSettingsStatus: 'validated' | 'provisional_unvalidated';
   private readonly liveOperationalLimits: OperationalLimits;
-  private readonly createFixtureProvider: (runId: string) => GraphProvider;
-  private readonly createLiveProvider: (runId: string) => GraphProvider;
+  private readonly createProvider: (runId: string) => GraphProvider;
   private readonly maxSubscribersPerJob: number;
   private readonly now: () => Date;
   private readonly activeRuns = new Map<string, ActiveRun>();
@@ -87,9 +73,6 @@ export class SearchManager {
 
   constructor(options: SearchManagerOptions = {}) {
     this.store = options.store ?? new InMemoryRunStore();
-    this.fixtureLimits = OperationalLimitsSchema.parse(
-      options.fixtureLimits ?? DEFAULT_FIXTURE_LIMITS,
-    );
     const liveConfiguration = resolveMediaWikiConfiguration();
     this.liveEnabled = options.liveEnabled ?? liveConfiguration.liveEnabled;
     this.liveOperationalLimits = liveConfiguration.limits;
@@ -98,20 +81,13 @@ export class SearchManager {
       (this.liveEnabled ? 'validated' : 'provisional_unvalidated');
     this.maxSubscribersPerJob = options.maxSubscribersPerJob ?? 20;
     this.now = options.now ?? (() => new Date());
-    this.createFixtureProvider =
-      options.createFixtureProvider ??
-      (() => new FixtureProvider(backtrackingFixture));
     const liveScheduler = createConfiguredMediaWikiScheduler();
-    this.createLiveProvider =
-      options.createLiveProvider ??
+    this.createProvider =
+      options.createProvider ??
       ((runId) => new MediaWikiProvider({ runId, scheduler: liveScheduler }));
   }
 
-  start(
-    inputValue: unknown,
-    ownerId: string,
-    provider: SearchProviderSelection = 'fixture',
-  ): SearchRunHandle {
+  start(inputValue: unknown, ownerId: string): SearchRunHandle {
     const parsedInput = SearchInputSchema.safeParse(inputValue);
     if (!parsedInput.success) {
       throw new SearchManagerError(
@@ -120,13 +96,13 @@ export class SearchManager {
         parsedInput.error.issues,
       );
     }
-    if (provider === 'live' && !this.liveEnabled) {
+    if (!this.liveEnabled) {
       throw new SearchManagerError(
         'provider_unavailable',
         'Live Wikipedia access is disabled until an operator contact and explicit configuration are supplied',
       );
     }
-    if (provider === 'live' && this.activeLiveJobId) {
+    if (this.activeLiveJobId) {
       throw new SearchManagerError(
         'active_job_exists',
         'Another live Wikipedia run is already active',
@@ -135,22 +111,19 @@ export class SearchManager {
 
     const input = parsedInput.data;
     const runId = randomUUID();
-    const providerInstance =
-      provider === 'live'
-        ? this.createLiveProvider(runId)
-        : this.createFixtureProvider(runId);
+    const providerInstance = this.createProvider(runId);
     const createdAt = this.now().toISOString();
-    const operationalLimits =
-      provider === 'live' ? this.liveOperationalLimits : this.fixtureLimits;
     const job: SearchJob = {
       jobId: runId,
       source: null,
       target: null,
       requestedArticleBudget: input.maxArticles ?? DEFAULT_ARTICLE_BUDGET,
-      operationalLimits,
-      providerKind: provider === 'live' ? 'live' : 'fixture',
+      operationalLimits: this.liveOperationalLimits,
+      providerKind: providerInstance.kind,
       settingsStatus:
-        provider === 'live' ? this.liveSettingsStatus : 'not_applicable',
+        providerInstance.kind === 'live'
+          ? this.liveSettingsStatus
+          : 'not_applicable',
       state: 'validating',
       createdAt,
       updatedAt: createdAt,
@@ -175,17 +148,10 @@ export class SearchManager {
 
     this.store.create(job, ownerId);
     const controller = new AbortController();
-    if (provider === 'live') this.activeLiveJobId = runId;
+    this.activeLiveJobId = runId;
     const completion = Promise.resolve()
       .then(() =>
-        this.execute(
-          runId,
-          ownerId,
-          input,
-          provider,
-          providerInstance,
-          controller,
-        ),
+        this.execute(runId, ownerId, input, providerInstance, controller),
       )
       .finally(() => {
         this.activeRuns.delete(runId);
@@ -262,16 +228,13 @@ export class SearchManager {
     runId: string,
     ownerId: string,
     input: SearchInput,
-    provider: SearchProviderSelection,
     providerInstance: GraphProvider,
     controller: AbortController,
   ): Promise<DfsResult> {
-    const limits =
-      provider === 'live' ? this.liveOperationalLimits : this.fixtureLimits;
     const result = await runDepthFirstSearch(providerInstance, input, {
       jobId: runId,
       signal: controller.signal,
-      maxDurationMs: limits.maxRunDurationMs,
+      maxDurationMs: this.liveOperationalLimits.maxRunDurationMs,
       onEvent: (event) => {
         const accepted = this.store.appendEvent(runId, ownerId, event);
         if (accepted) this.publish(runId, event);
