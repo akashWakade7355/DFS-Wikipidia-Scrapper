@@ -16,6 +16,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   const app = express();
   const manager = dependencies.manager ?? new SearchManager();
   const sessions = dependencies.sessions ?? new LocalSessionManager();
+  app.locals['searchManager'] = manager;
 
   app.disable('x-powered-by');
   app.set('trust proxy', false);

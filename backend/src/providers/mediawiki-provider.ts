@@ -14,6 +14,7 @@ import {
   mediaWikiRequestScheduler,
   type WikipediaRequestScheduler,
 } from '../services/wikipedia-request-scheduler.js';
+import type { PersistentArticleCache } from '../services/sqlite-article-cache.js';
 import {
   GraphProviderError,
   type ArticleResolution,
@@ -41,6 +42,7 @@ const ParseResponseSchema = z
 export interface MediaWikiProviderOptions {
   runId?: string;
   scheduler?: WikipediaRequestScheduler;
+  persistentCache?: PersistentArticleCache | null;
   now?: () => Date;
 }
 
@@ -166,6 +168,8 @@ export class MediaWikiProvider implements GraphProvider {
   private readonly now: () => Date;
   private readonly resolver: ArticleResolver;
   private readonly caches: ProviderCaches;
+  private readonly persistentCache: PersistentArticleCache | null;
+  private lastResolutionRetrievedAt: string | null = null;
   private usage: OperationUsage = {
     networkRequests: 0,
     cacheHits: 0,
@@ -176,9 +180,12 @@ export class MediaWikiProvider implements GraphProvider {
     this.runId = options.runId ?? randomUUID();
     this.scheduler = options.scheduler ?? mediaWikiRequestScheduler;
     this.caches = cachesFor(this.scheduler);
+    this.persistentCache = options.persistentCache ?? null;
     this.now = options.now ?? (() => new Date());
     this.resolver = new ArticleResolver(async (input, init) => {
-      return await this.scheduledFetch(String(input), init ?? {});
+      const scheduled = await this.scheduledFetch(String(input), init ?? {});
+      this.lastResolutionRetrievedAt = scheduled.retrievedAt;
+      return scheduled.response;
     });
   }
 
@@ -239,6 +246,15 @@ export class MediaWikiProvider implements GraphProvider {
           this.usage.profile.identityCacheHits += 1;
           continue;
         }
+        const persistent = this.readPersistentIdentity(reference);
+        if (persistent) {
+          const resolution: ArticleResolution = { identity: persistent };
+          this.caches.identities.set(key, resolution);
+          result[index] = withRequestedReference(resolution, reference);
+          this.usage.cacheHits += 1;
+          this.usage.profile.identityCacheHits += 1;
+          continue;
+        }
         const duplicates = pendingByKey.get(key);
         if (duplicates) {
           duplicates.push({ reference, index });
@@ -254,10 +270,12 @@ export class MediaWikiProvider implements GraphProvider {
         const referencesToResolve = pendingEntries.map(
           ([, aliases]) => aliases[0]!.reference,
         );
+        this.lastResolutionRetrievedAt = null;
         const resolved = await this.resolver.resolveMany(
           referencesToResolve,
           signal,
         );
+        const resolvedAt = this.lastResolutionRetrievedAt;
         for (let index = 0; index < pendingEntries.length; index += 1) {
           const [key, aliases] = pendingEntries[index]!;
           const item = resolved[index]!;
@@ -272,6 +290,12 @@ export class MediaWikiProvider implements GraphProvider {
                   },
                 };
           this.caches.identities.set(key, resolution);
+          if (resolution.identity) {
+            this.writePersistentIdentity(
+              resolution.identity,
+              resolvedAt ?? this.now().toISOString(),
+            );
+          }
           for (const alias of aliases) {
             result[alias.index] = withRequestedReference(
               resolution,
@@ -303,6 +327,14 @@ export class MediaWikiProvider implements GraphProvider {
       };
     }
 
+    const persistent = this.readPersistentObservation(article.pageId);
+    if (persistent) {
+      this.caches.observations.set(article.pageId, persistent);
+      this.usage.cacheHits += 1;
+      this.usage.profile.extractedLinksCacheHits += 1;
+      return { value: persistent, ...this.usage };
+    }
+
     const url = apiUrl({
       action: 'parse',
       pageid: article.pageId,
@@ -313,7 +345,11 @@ export class MediaWikiProvider implements GraphProvider {
     });
 
     try {
-      const response = await this.scheduledFetch(url, signal ? { signal } : {});
+      const scheduled = await this.scheduledFetch(
+        url,
+        signal ? { signal } : {},
+      );
+      const response = scheduled.response;
       if (!response.ok) {
         throw new GraphProviderError(
           response.status === 429 || response.status >= 500
@@ -363,7 +399,7 @@ export class MediaWikiProvider implements GraphProvider {
         sourceTitle: article.title,
         sourceUrl: article.canonicalUrl,
         ...(page.revid !== undefined ? { revisionId: page.revid } : {}),
-        retrievedAt: this.now().toISOString(),
+        retrievedAt: scheduled.retrievedAt,
       });
       this.usage.profile.parsingMs += performance.now() - parsingStartedAt;
       const observation: GraphObservation = {
@@ -375,16 +411,73 @@ export class MediaWikiProvider implements GraphProvider {
         retrievedAt: extracted.retrievedAt,
       };
       this.caches.observations.set(article.pageId, observation);
+      this.writePersistentObservation(article, observation);
       return { value: observation, ...this.usage };
     } catch (error) {
       throw this.withUsage(error);
     }
   }
 
+  private readPersistentIdentity(
+    reference: string,
+  ): ArticleIdentity | undefined {
+    if (!this.persistentCache) return undefined;
+    try {
+      return this.persistentCache.getIdentity(reference);
+    } catch {
+      this.recordPersistentFailure();
+      return undefined;
+    }
+  }
+
+  private writePersistentIdentity(
+    identity: ArticleIdentity,
+    resolvedAt: string,
+  ): void {
+    if (!this.persistentCache) return;
+    try {
+      this.persistentCache.putIdentity(identity, resolvedAt);
+    } catch {
+      this.recordPersistentFailure();
+    }
+  }
+
+  private readPersistentObservation(
+    pageId: string,
+  ): GraphObservation | undefined {
+    if (!this.persistentCache) return undefined;
+    try {
+      return this.persistentCache.getObservation(pageId);
+    } catch {
+      this.recordPersistentFailure();
+      return undefined;
+    }
+  }
+
+  private writePersistentObservation(
+    article: ArticleIdentity,
+    observation: GraphObservation,
+  ): void {
+    if (!this.persistentCache) return;
+    try {
+      this.persistentCache.putObservation(article, observation);
+    } catch {
+      this.recordPersistentFailure();
+    }
+  }
+
+  private recordPersistentFailure(): void {
+    try {
+      this.persistentCache?.recordFailure();
+    } catch {
+      // A broken cache must never fail a Wikipedia traversal.
+    }
+  }
+
   private async scheduledFetch(
     url: string,
     init: RequestInit,
-  ): Promise<Response> {
+  ): Promise<Awaited<ReturnType<WikipediaRequestScheduler['request']>>> {
     try {
       const result = await this.scheduler.request(
         this.runId,
@@ -396,7 +489,7 @@ export class MediaWikiProvider implements GraphProvider {
       this.usage.cacheHits += result.cacheHits;
       this.usage.profile.schedulerWaitMs += result.schedulerWaitMs;
       this.usage.profile.networkMs += result.networkMs;
-      return result.response;
+      return result;
     } catch (error) {
       if (error instanceof GraphProviderError) {
         this.usage.networkRequests += error.networkRequests;

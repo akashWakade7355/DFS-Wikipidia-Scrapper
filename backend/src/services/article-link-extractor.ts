@@ -35,8 +35,18 @@ export interface ArticleLinkExtractionInput {
   sourcePageId: string;
   sourceTitle: string;
   sourceUrl: string;
+  resolveArticleLink?: (
+    originalHref: string,
+    sourceUrl: string,
+  ) => ResolvedArticleLink | null;
   revisionId?: string | number | null;
   retrievedAt?: string | null;
+}
+
+export interface ResolvedArticleLink {
+  title: string;
+  safeClickUrl: string;
+  targetReference: string;
 }
 
 function normalizedTitleKey(title: string): string {
@@ -126,16 +136,21 @@ export function extractArticleLinks(
 
     const originalHref = anchor.attr('href');
     if (!originalHref) return;
-    const title = titleFromArticleHref(originalHref, input.sourceUrl);
-    if (!title) return;
+    const resolvedLink = input.resolveArticleLink
+      ? input.resolveArticleLink(originalHref, input.sourceUrl)
+      : null;
+    const title = input.resolveArticleLink
+      ? resolvedLink?.title
+      : titleFromArticleHref(originalHref, input.sourceUrl);
+    if (!title || NAMESPACE_PREFIX.test(title)) return;
 
     const titleKey = normalizedTitleKey(title);
     if (seen.has(titleKey)) return;
     seen.add(titleKey);
 
-    let safeClickUrl: string;
+    let safeClickUrl = resolvedLink?.safeClickUrl;
     try {
-      safeClickUrl = new URL(originalHref, input.sourceUrl).href;
+      safeClickUrl ??= new URL(originalHref, input.sourceUrl).href;
     } catch {
       return;
     }
@@ -151,7 +166,7 @@ export function extractArticleLinks(
       safeClickUrl,
       observedLabel: label || ariaLabel || null,
       context,
-      targetReference: safeClickUrl,
+      targetReference: resolvedLink?.targetReference ?? safeClickUrl,
       targetPageId: null,
       redirectChain: [],
       status: 'pending',

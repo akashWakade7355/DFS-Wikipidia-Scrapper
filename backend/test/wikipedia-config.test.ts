@@ -23,7 +23,12 @@ describe('Wikimedia live configuration', () => {
       cacheTtlMs: 300_000,
       cacheMaxEntries: 32,
       cacheMaxBytes: 10_000_000,
+      articleCacheMaxBytes: 1_073_741_824,
+      articleCacheTtlMs: 86_400_000,
     });
+    expect(configuration.articleCachePath).toMatch(
+      /WikiPathData\/database\/graph\.sqlite$/,
+    );
     expect(VALIDATED_WIKIMEDIA_LIMITS.maxRequests).toBe(100);
     expect(() =>
       createConfiguredMediaWikiScheduler({ WIKIPATH_WIKIMEDIA_LIVE: 'true' }),
@@ -45,5 +50,21 @@ describe('Wikimedia live configuration', () => {
         WIKIPATH_WIKIMEDIA_CONTACT: 'not-an-email',
       }),
     ).toThrow(/operator email/);
+  });
+
+  it('supports an external configurable SQLite cache path, byte cap, and TTL', () => {
+    const configuration = resolveMediaWikiConfiguration({
+      WIKIPATH_ARTICLE_CACHE_DB_PATH: '~/custom/cache.sqlite',
+      WIKIPATH_ARTICLE_CACHE_MAX_BYTES: '2000000',
+      WIKIPATH_ARTICLE_CACHE_TTL_MS: '300000',
+    });
+    expect(configuration.articleCachePath).toMatch(/custom\/cache\.sqlite$/);
+    expect(configuration.articleCacheMaxBytes).toBe(2_000_000);
+    expect(configuration.articleCacheTtlMs).toBe(300_000);
+    expect(() =>
+      resolveMediaWikiConfiguration({
+        WIKIPATH_ARTICLE_CACHE_MAX_BYTES: 'not-a-number',
+      }),
+    ).toThrow(/positive integer/);
   });
 });

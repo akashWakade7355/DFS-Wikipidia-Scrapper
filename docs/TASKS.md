@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.1 |
-| Status | Owner-authorized runtime provider update |
+| Version | 1.2 |
+| Status | M7, Module 1 and Module 2 complete |
 | Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
 | Baselines | PRD.md v1.3; ARCHITECTURE.md v1.1; DESIGN.md v1.1; RULES.md v1.0 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 implementation tasks complete |
-| Current milestone | M7 complete; owner-authorized provider follow-up verified |
-| Start authorization | GRANTED — T01–T30 authorized through 2026-12-20; post-release provider follow-ups separately owner-authorized |
+| Current implementation progress | 30/30 core tasks and Module 2 acceptance complete |
+| Current milestone | Module 2 complete; awaiting owner approval before Module 3 |
+| Start authorization | GRANTED — T01–T30 and post-release Modules 1 and 2 separately owner-authorized |
 
 ## 1. Purpose and execution policy
 
@@ -272,6 +272,37 @@ The owner authorized removing Fixture Demo from runtime use while preserving det
 - Preserved the local `.env`, request pacing, request/time/response limits, retry behavior, cancellation, article budget, SSE, DFS ordering, React Flow and exact path behavior.
 - Verification: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (16 files / 103 tests), `npm run test:e2e` (6 journeys), `npm run build`, and `git diff --check` passed. Build keeps existing Zod annotation notices and a 531.85 kB minified JS chunk warning. No live Wikipedia request was made.
 - No T01–T30 task status changed. No commit or push was performed.
+
+## Post-release Module 1 — performance analysis and Kiwix POC (complete, 2026-12-21)
+
+The owner authorized one bounded performance analysis and an isolated Kiwix provider prototype. This module does not authorize production provider integration, SQLite or Module 2 work.
+
+- Reviewed the current live provider and runtime profile: 50-title resolution batches, identity/redirect and extracted-link semantic caches, scheduler response cache, strict serial request pacing, request/time/response caps, iterative DFS, bounded SSE evidence and the React Flow window. The implementation limits remain unchanged.
+- Set up `~/WikiPathData/{zim,database,metadata}` outside the repo. Downloaded the official English Wikipedia computer nopic December 2026 ZIM (686,145,859 bytes), verified its complete SHA-256 against Kiwix's official metalink and confirmed 48 GiB remained free. Extracted the official macOS arm64 Kiwix tools into the same external data area. Docker was not started; the temporary native server bound only to `127.0.0.1` and was stopped after the comparison.
+- Added an isolated Kiwix HTTP reader and bounded benchmark script. The reader uses the existing Cheerio link extractor, preserves Kiwix-observed hrefs/order/labels, follows only bounded same-archive redirects, and reports separate local retrieval/parse timings. The benchmark accepts at most five article titles and uses the existing project's live configuration/scheduler rules. It is not imported by SearchManager and did not change the API, DFS, SSE or frontend.
+- The final three-article comparison used six actual Wikipedia API requests (two per article on first read); repeated reads returned from two semantic cache hits and used zero API requests. A preliminary run while correcting namespace filtering used another six requests; those measurements are excluded from the report. The final run measured 3,081 ms average / 3,002 ms median first-read wall time for Live Wikipedia, versus 217 ms / 226 ms for Kiwix. Repeated live reads measured 0.72 ms / 0.78 ms, and repeated Kiwix reads 196 ms / 194 ms. These are small, one-off observations, and Kiwix disk state was not made cold.
+- Canonical titles matched for Computer, Computer science and Artificial intelligence. Ordered link titles/labels did not: counts were 757 vs 504, 355 vs 196 and 853 vs 218 (live vs Kiwix); full ordered lists differed for all three. Revision IDs were unavailable in both returned observations, so revision-level equivalence is unverified. The prototype is not suitable as a drop-in exact-live DFS source on this evidence.
+- Updated README and added `docs/PERFORMANCE.md` with the performance profile, benchmark tables, data provenance, safeguards, reproduction steps and limitations. `.env` was not read to output or edited; no dataset or binary is tracked.
+- Verification: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (17 files / 109 tests), `npm run test:e2e` (6 tests), `npm run build` and `git diff --check` passed. The first unprivileged full unit/API run hit `listen EPERM`; the same suite passed with local socket permission. Build retains existing Zod annotation notices and the 531.85 kB minified Vite chunk warning.
+- At Module 1 close, the branch was `performance-optimization`; `main` was not checked out or modified and no commit/push was made. The then-current stop instruction was superseded by the separate Module 2 authorization recorded below.
+
+## Post-release Module 2 — persistent SQLite article cache (complete, 2026-12-21)
+
+The owner authorized an optional persistent cache for the existing Live Wikipedia provider on 2026-12-21. Preserve the completed Module 1 Kiwix prototype as isolated research code. Do not change DFS order/semantics, API pacing or caps, cancellation, SSE, the frontend, or run-history storage. Keep benchmark databases outside Git. Preserve existing `.env` values; the specifically requested live enablement and operator contact were configured locally, and `.env` remains ignored.
+
+- [x] Use the Node 24 built-in SQLite API to avoid a native npm dependency; configure the default external database path, 1 GiB budget and 24-hour TTL without replacing `.env` or changing unrelated settings.
+- [x] Add source-separated article, complete-observation, ordered-link, redirect and metadata tables with indexes; use transactions and invalidate incompatible data/extraction versions.
+- [x] Integrate in-memory → SQLite → existing MediaWiki lookup; expose cached historical provenance and count only actual requests as network requests. Cache errors fall through to the protected live provider.
+- [x] Enforce the configured database budget and retain at least 25 GiB free; add Git ignores and document manual cleanup without touching the Kiwix archive.
+- [x] Add deterministic tests for restart persistence, redirects, exact labels/order, expiration, version invalidation, source isolation, partial data, storage guards, provider fallback and zero-request persistent hits.
+- [x] Run full formatting, lint, typecheck, unit/integration, Playwright and production build checks; inspect the final diff.
+- [x] Run a bounded three-article cold Wikipedia / fresh-process SQLite / warm-memory benchmark with actual timing, request, cache, row and byte measurements; replay cached and uncached deterministic DFS over identical observations.
+
+The successful live benchmark measured 4,844.890 ms average / 4,921.036 ms median per article cold; 5.625 / 4.329 ms warm from SQLite in a fresh backend-provider process; and 0.712 / 0.778 ms warm from memory. Cold made 6 API requests. Each warm stage made 0, with 6/6 cache hits and 100% request reduction. Average speedups were 861.36× (SQLite) and 6,803.56× (memory); the successful end-to-end benchmark script took 15,044 ms and the final SQLite file was 630,784 bytes. Cached and uncached deterministic DFS replay signatures matched, including visit order, two backtracks, option ordering and exact path evidence. A preliminary reporter attempt's request count was not captured and is excluded; its separate database was preserved. The application's default database was not touched.
+
+Verified after the final benchmark-script correction: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (18 files / 121 tests), `npm run test:e2e` (6 journeys), `npm run build` and `git diff --check` all pass. Unit/API and Playwright suites needed local loopback permission. The build keeps the existing Zod annotation notices and 531.85 kB Vite chunk warning. The benchmark used the existing serialized scheduler, request pacing and maxlag setting; current Wikimedia API etiquette and API Usage Guidelines were reviewed. The contact is kept only in ignored local `.env`.
+
+The selected `node:sqlite` API is Active Development in Node 24. This is a documented maintenance limitation. The warm-SQLite process boundary clears backend-provider memory, but the benchmark invokes the provider directly rather than measuring Express HTTP overhead or a full `server.ts` shutdown/start. No Module 3 work, Kiwix runtime integration, commit or push was performed.
 
 ## 11. Acceptance traceability
 

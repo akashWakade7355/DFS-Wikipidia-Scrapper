@@ -1,6 +1,6 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.1 (owner-authorized runtime provider update)
+**Version:** 1.2 (owner-authorized persistent article cache)
 **Scope:** Entire WikiPath repository.
 **Current phase:** Post-release follow-up — Live Wikipedia is the only runtime provider.
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30 and G1–G7 are complete. The owner has authorized the post-release runtime provider update: Live Wikipedia only in the application, with fixture providers retained for deterministic automated tests. Preserve the existing `.env`; do not commit or push unless separately authorized.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30 and G1–G7 are complete. The owner authorized the post-release runtime provider update (Live Wikipedia only, with fixtures retained for deterministic tests), the isolated Module 1 Kiwix prototype, and Module 2's optional bounded SQLite cache for Live Wikipedia article data. Module 2 does not authorize Kiwix integration, persistent run history, or changes to the DFS/API safeguards. Preserve the existing `.env`; do not commit or push unless separately authorized.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and the post-release Live Wikipedia-only provider update. Current verified implementation state and checks belong in TASKS.md and MEMORY.md. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1 and 2. Current verified implementation state, outstanding benchmark access prerequisite and checks belong in TASKS.md and MEMORY.md. This file does not independently authorize work beyond the owner's current instructions.

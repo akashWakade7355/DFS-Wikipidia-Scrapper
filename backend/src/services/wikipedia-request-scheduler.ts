@@ -10,6 +10,7 @@ interface CachedResponse {
   statusText: string;
   headers: Headers;
   body: Uint8Array;
+  retrievedAt: string;
   expiresAt: number;
 }
 
@@ -35,6 +36,7 @@ export interface SchedulerSettings {
 
 export interface ScheduledResponse {
   response: Response;
+  retrievedAt: string;
   networkRequests: number;
   cacheHits: number;
   schedulerWaitMs: number;
@@ -238,6 +240,7 @@ export class WikipediaRequestScheduler {
       if (cached) {
         return {
           response: responseFromCache(cached),
+          retrievedAt: cached.retrievedAt,
           networkRequests: 0,
           cacheHits: 1,
           schedulerWaitMs,
@@ -371,9 +374,13 @@ export class WikipediaRequestScheduler {
               statusText: response.statusText,
               headers: response.headers,
             });
-            if (result.ok) await this.putCached(cacheKey, result.clone());
+            const retrievedAt = new Date(this.settings.now()).toISOString();
+            if (result.ok) {
+              await this.putCached(cacheKey, result.clone(), retrievedAt);
+            }
             return {
               response: result,
+              retrievedAt,
               networkRequests: requests.count,
               cacheHits: 0,
               schedulerWaitMs,
@@ -496,7 +503,11 @@ export class WikipediaRequestScheduler {
     return item;
   }
 
-  private async putCached(key: string, response: Response): Promise<void> {
+  private async putCached(
+    key: string,
+    response: Response,
+    retrievedAt: string,
+  ): Promise<void> {
     const ttl = Math.min(
       this.settings.cacheTtlMs,
       Number(
@@ -513,6 +524,7 @@ export class WikipediaRequestScheduler {
       statusText: response.statusText,
       headers: new Headers(response.headers),
       body,
+      retrievedAt,
       expiresAt: this.settings.now() + ttl,
     });
     this.cacheBytes += body.byteLength;

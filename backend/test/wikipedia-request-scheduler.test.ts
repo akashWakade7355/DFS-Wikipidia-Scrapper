@@ -70,6 +70,7 @@ describe('WikipediaRequestScheduler', () => {
     expect(maximumActive).toBe(1);
     expect(first.networkRequests).toBe(1);
     expect(second.cacheHits).toBe(1);
+    expect(second.retrievedAt).toBe(first.retrievedAt);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 

@@ -6,4 +6,11 @@ test-results/
 .env
 .env.*
 !.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*-journal
+*-wal
+*-shm
 .DS_Store

@@ -22,6 +22,11 @@ import {
   createConfiguredMediaWikiScheduler,
   resolveMediaWikiConfiguration,
 } from './wikipedia-config.js';
+import {
+  SqliteArticleCache,
+  type ArticleCacheStats,
+  type PersistentArticleCache,
+} from './sqlite-article-cache.js';
 
 export type SearchManagerErrorCode =
   'invalid_input' | 'active_job_exists' | 'provider_unavailable';
@@ -44,6 +49,7 @@ export interface SearchManagerOptions {
   createProvider?: (runId: string) => GraphProvider;
   maxSubscribersPerJob?: number;
   now?: () => Date;
+  persistentCache?: PersistentArticleCache | null;
 }
 
 export interface SearchRunHandle {
@@ -65,6 +71,7 @@ export class SearchManager {
   private readonly liveSettingsStatus: 'validated' | 'provisional_unvalidated';
   private readonly liveOperationalLimits: OperationalLimits;
   private readonly createProvider: (runId: string) => GraphProvider;
+  private readonly persistentCache: PersistentArticleCache | null;
   private readonly maxSubscribersPerJob: number;
   private readonly now: () => Date;
   private readonly activeRuns = new Map<string, ActiveRun>();
@@ -82,9 +89,33 @@ export class SearchManager {
     this.maxSubscribersPerJob = options.maxSubscribersPerJob ?? 20;
     this.now = options.now ?? (() => new Date());
     const liveScheduler = createConfiguredMediaWikiScheduler();
+    let persistentCache = options.persistentCache ?? null;
+    if (
+      options.persistentCache === undefined &&
+      this.liveEnabled &&
+      options.createProvider === undefined
+    ) {
+      try {
+        persistentCache = new SqliteArticleCache({
+          databasePath: liveConfiguration.articleCachePath,
+          maxBytes: liveConfiguration.articleCacheMaxBytes,
+          ttlMs: liveConfiguration.articleCacheTtlMs,
+        });
+      } catch {
+        process.stderr.write(
+          'Warning: persistent article cache is unavailable; continuing with bounded in-memory caching.\n',
+        );
+      }
+    }
+    this.persistentCache = persistentCache;
     this.createProvider =
       options.createProvider ??
-      ((runId) => new MediaWikiProvider({ runId, scheduler: liveScheduler }));
+      ((runId) =>
+        new MediaWikiProvider({
+          runId,
+          scheduler: liveScheduler,
+          persistentCache: this.persistentCache,
+        }));
   }
 
   start(inputValue: unknown, ownerId: string): SearchRunHandle {
@@ -170,6 +201,26 @@ export class SearchManager {
       liveEnabled: this.liveEnabled,
       liveOperationalLimits: this.liveOperationalLimits,
     };
+  }
+
+  getArticleCacheStats(): ArticleCacheStats | null {
+    if (!this.persistentCache) return null;
+    try {
+      return this.persistentCache.getStats();
+    } catch {
+      return null;
+    }
+  }
+
+  async close(): Promise<void> {
+    const activeRuns = [...this.activeRuns.values()];
+    for (const active of activeRuns) {
+      if (!active.controller.signal.aborted) {
+        active.controller.abort('server_shutdown');
+      }
+    }
+    await Promise.allSettled(activeRuns.map((active) => active.completion));
+    this.persistentCache?.close();
   }
 
   get(jobId: string, ownerId: string): StoredRunSnapshot {

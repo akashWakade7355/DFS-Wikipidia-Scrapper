@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "node --env-file-if-exists=../.env --import tsx --watch src/server.ts",
     "start": "node --env-file-if-exists=../.env dist/server.js",
+    "poc:kiwix:benchmark": "node --env-file-if-exists=../.env --import tsx scripts/kiwix-prototype-benchmark.ts",
+    "cache:benchmark": "node --env-file-if-exists=../.env --import tsx scripts/article-cache-benchmark.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json"
   },

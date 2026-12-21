@@ -308,12 +308,24 @@ The project owner explicitly selected TypeScript for the DFS engine, in-memory i
 | Link retrieval | Official MediaWiki Action API for canonical identity and parsed article HTML; Cheerio preserves document anchor order. No arbitrary website scraping. |
 | Graph visualization | React Flow with bounded, ordered DFS tree rendering and a node inspector; separate linear path component. |
 | Real-time | REST + SSE; single Node service for MVP. |
-| Storage | Bounded in-memory jobs/cache/event log for initial MVP; no database required. SQLite/disk storage only after a documented measured need and owner approval of the change. |
+| Storage | Bounded in-memory jobs/cache/event log for the initial MVP; no database is required to run searches. An owner-approved post-release amendment permits an optional bounded SQLite article/redirect/complete-observation cache. Run history, jobs and events remain in memory. |
 | Hosting | Local-first, with a single active live run and conservative operational caps. Evaluate persistent Node hosting and public-use safeguards separately. |
 
 Unresolved details for later documents: visual styling and precise screen layout (DESIGN.md); package versions, exact extraction selectors and appropriate live limits after compatibility/policy validation; coding standards and concrete implementation/testing tasks (RULES.md and TASKS.md). No application implementation has begun.
 
 This document is the approved version 1.0 technical architecture baseline. Changes affecting the PRD or these approved architectural decisions must be agreed explicitly with the owner and reflected in the affected documents. Record architecture decisions and deviations in MEMORY.md. The illustrative operational settings, exact package versions and extraction selectors remain implementation-time validation items, not authorization to exceed Wikimedia policies.
+
+## Owner-approved post-release amendment — Module 2
+
+On 2026-12-21, the owner authorized an optional persistent cache for the existing Live Wikipedia provider. This does not add persistent run history or a required database: if SQLite cannot initialize or write, traversal continues through the existing bounded in-memory caches and protected MediaWiki scheduler.
+
+- Use Node.js `node:sqlite` with `DatabaseSync` (supported by the pinned Node 24 runtime) and keep `~/WikiPathData/database/graph.sqlite` outside the repository by default. `WIKIPATH_ARTICLE_CACHE_DB_PATH`, `WIKIPATH_ARTICLE_CACHE_MAX_BYTES` and `WIKIPATH_ARTICLE_CACHE_TTL_MS` configure path, budget and freshness.
+- Store canonical main-namespace article identities, alias-to-page redirect evidence, and only complete ordered link observations. Keep source IDs in every key; the current runtime writes only `live-wikipedia` rows. The isolated Kiwix prototype remains disconnected from this cache and from SearchManager.
+- Retain the exact original href, observed label, context, option order, target reference, nullable resolved page ID, redirect chain, nullable revision ID and retrieval timestamp. A SQLite hit is surfaced as `cached` with the original retrieval timestamp, never as a new live response.
+- Start with a 1 GiB database budget and a 24-hour cache TTL. Stop cache writes at the configured budget or when a write would leave less than 25 GiB free; do not evict or compact automatically. Identity/source/schema changes invalidate affected cache records, and extraction schema changes invalidate observations while preserving canonical identities.
+- Exclude database files and SQLite sidecars from Git. Manual cleanup is to stop the backend and remove only `graph.sqlite` plus its SQLite sidecars; never remove the separate Kiwix archive as part of cache cleanup.
+
+This amendment does not alter DFS, API pacing/caps, cancellation, SSE, run storage or the frontend. The selected built-in SQLite API is marked Active Development in Node 24; its stability status is recorded as a maintenance limitation.
 
 ## 13. Technical references
 
