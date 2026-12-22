@@ -108,6 +108,7 @@ function job(jobId: string) {
     requestedArticleBudget: 4,
     operationalLimits,
     providerKind: 'fixture' as const,
+    traversalMode: 'strict' as const,
     settingsStatus: 'not_applicable' as const,
     state: 'validating' as const,
     createdAt: now,

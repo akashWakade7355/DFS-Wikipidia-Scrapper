@@ -7,6 +7,29 @@ import { backtrackingFixture } from '../../backend/src/providers/fixtures.js';
 import { SearchManager } from '../../backend/src/services/search-manager.js';
 
 const sourceFixture = backtrackingFixture[0]!;
+const guidedSource: FixtureArticle = {
+  identity: {
+    ...sourceFixture.identity,
+    pageId: 'guided-source',
+    title: 'Guided source',
+    canonicalUrl: 'https://en.wikipedia.org/wiki/Guided_source',
+    requestedReference: 'Guided source',
+  },
+  options: [
+    {
+      ...sourceFixture.options[0]!,
+      optionId: 'guided-source:0',
+      sourceId: 'guided-source',
+      orderIndex: 0,
+    },
+    {
+      ...backtrackingFixture[2]!.options[0]!,
+      optionId: 'guided-source:1',
+      sourceId: 'guided-source',
+      orderIndex: 1,
+    },
+  ],
+};
 const slowSource: FixtureArticle = {
   identity: {
     ...sourceFixture.identity,
@@ -26,7 +49,7 @@ const manager = new SearchManager({
   liveEnabled: true,
   liveSettingsStatus: 'validated',
   createProvider: () =>
-    new FixtureProvider([...backtrackingFixture, slowSource]),
+    new FixtureProvider([...backtrackingFixture, guidedSource, slowSource]),
 });
 const app = createApp({ manager });
 const host = '127.0.0.1';

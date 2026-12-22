@@ -31,6 +31,24 @@ function delayedLiveProvider(
 }
 
 describe('SearchManager', () => {
+  it('records the explicitly selected Guided DFS mode on the job', async () => {
+    const manager = createFixtureSearchManager();
+    const handle = manager.start(
+      { ...input, traversalMode: 'guided' },
+      'guided-session',
+    );
+    const result = await handle.completion;
+
+    expect(handle.job.traversalMode).toBe('guided');
+    expect(
+      manager.getJob(handle.job.jobId, 'guided-session').traversalMode,
+    ).toBe('guided');
+    expect(result.status).toBe('found');
+    expect(result.optionsByNode['1']?.every((option) => option.relevance)).toBe(
+      true,
+    );
+  });
+
   it('uses the live provider when no provider selection is supplied', async () => {
     const manager = new SearchManager({
       liveEnabled: true,

@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Document | ARCHITECTURE.md |
-| Version | 1.3 |
-| Status | Module 3.1 retrieval optimization complete; awaiting owner approval for Module 4 |
-| Requirements baseline | PRD.md v1.3 |
-| Scope | P0 MVP, source-to-destination strict DFS |
+| Version | 1.4 |
+| Status | Module 4 Guided DFS implemented and benchmarked |
+| Requirements baseline | PRD.md v1.4 |
+| Scope | P0 source-to-destination Strict DFS and Guided DFS |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
 
 > This document defines how to build the approved requirements. It is a planning document, not application code. DESIGN.md will define the specific screens, styling and visual interactions; RULES.md and TASKS.md will define implementation rules and sequencing.
@@ -14,7 +14,7 @@
 ## 1. Architectural goals and fixed constraints
 
 - Require both source and destination English Wikipedia article URLs. No source-only search, BFS, account system or paid API dependency in the MVP.
-- Implement an actual, deterministic depth-first traversal of eligible article links in their recorded document order; return the first route found and immediately stop at the canonical destination.
+- Implement deterministic depth-first traversal of eligible article links. Strict mode follows recorded document order exactly; owner-authorized Guided mode prioritizes locally scored candidates with original-order ties. Both return the first route reached and stop at the canonical destination.
 - Preserve the DFS exploration tree, outgoing link options, ordered backtracking events and exact click hierarchy as distinct data products.
 - Run long searches outside the frontend rendering lifecycle; supply real-time metrics, cancellation and inspectable partial results.
 - Support a 100,000-unique-article configurable algorithm ceiling, while separately bounding live data-source access. A large controlled fixture is required; a 100,000-page live crawl is not assumed safe or feasible.
@@ -335,13 +335,13 @@ On 2026-12-21, the owner authorized production integration of the existing Kiwix
 - Keep Kiwix and Live observations separate. Kiwix rows use source `kiwix:<bookName>` and the configured ZIM SHA-256 as the source version; a changed snapshot invalidates only that Kiwix namespace. Live rows remain in `live-wikipedia`. Do not combine the ordered option arrays or claim revision parity. A traversal may contain both sources, and article identity, observation source and snapshot provenance are available to the existing UI and exact path evidence.
 - Preserve original Kiwix hrefs, local safe-click URLs, observed labels, context and DOM order. Map local Kiwix target references to canonical English Wikipedia article URLs for identity resolution without changing their observed hrefs. Cache only complete observations. Memory caches are bounded to 1,024 identities/2 MB and 32 observations/8 MB; persistent SQLite retains its configured 1 GiB default, TTL and 25 GiB free-space floor.
 - Configure Kiwix explicitly with `WIKIPATH_KIWIX_ENABLED=true`, a loopback `WIKIPATH_KIWIX_BASE_URL`, `WIKIPATH_KIWIX_BOOK_NAME` and `WIKIPATH_KIWIX_ZIM_PATH`. The backend hashes the configured external ZIM for snapshot provenance. The service must be started against that same file and remain loopback-only. Keep all ZIM and database files outside Git and preserve the existing local `.env` unless the owner changes it.
-- The installed computer-focused ZIM is a subset, not all of English Wikipedia. Local link lists can differ from current Live output and can route DFS differently. When Live is disabled, a missing local article is a temporary retrieval failure, never proof of global unreachability. No guided DFS, Kiwix production search proxy, dataset download or Module 4 work is included.
+- The installed computer-focused ZIM is a subset, not all of English Wikipedia. Local link lists can differ from current Live output and can route DFS differently. When Live is disabled, a missing local article is a temporary retrieval failure, never proof of global unreachability. At Module 3.1 closeout Guided DFS was not yet authorized; the owner-approved Guided DFS design is in §14.
 
 Module 3 benchmark and test results are recorded in [PERFORMANCE.md](PERFORMANCE.md) and [TASKS.md](TASKS.md). The selected Node 24 SQLite API remains a documented maintenance limitation.
 
 ## Owner-approved post-release amendment — Module 3.1
 
-The owner authorized a focused Kiwix retrieval-pipeline optimization on `performance-optimization` before Guided DFS. Module 3 is committed as `14c6765`; do not merge to `main`, push, download another dataset, redesign the frontend, alter API contracts or change strict DFS decisions. Keep the current source/snapshot separation and the sequence memory → source-aware SQLite → local Kiwix → protected Live fallback.
+The owner authorized a focused Kiwix retrieval-pipeline optimization on `performance-optimization` before Guided DFS. Module 3 is committed as `14c6765`; Module 3.1 was later pushed as `fb80b0c` at the owner's request. Do not merge to `main` or download another dataset. Preserve source/snapshot separation and the sequence memory → source-aware SQLite → local Kiwix → protected Live fallback.
 
 - A pre-change audit found speculative work in the existing DFS: when it reaches an unresolved option, `preResolveOptions` requests identities for up to the next 50 unresolved references before the traversal consumes those references. For Kiwix, every uncached reference is a loopback HEAD request (plus any observed redirect hops). The prior Ada Lovelace → Computer run used 1,084 Kiwix HTTP requests for 37 visited articles, 48 examined options and 3,407 extracted options. The batch changes only when identity metadata is requested, but it transfers and validates identities for many options DFS never examines.
 - `KiwixGraphProvider.resolveArticles` queues batch entries before resolving them and does not coalesce identical normalized keys within that pending batch or share an in-flight local lookup. Positive identities are cached by normalized URL/title/redirect aliases and in source-versioned SQLite. A Kiwix 404 has no negative-cache record, so missing titles can be looked up again in later searches; transient failures must not be negatively cached.
@@ -366,3 +366,17 @@ These are the reference documents consulted for the architecture; verify version
 - React Flow graph component: https://reactflow.dev/api-reference/react-flow
 - Vite project setup: https://vite.dev/guide/
 - Node.js global APIs: https://nodejs.org/api/globals.html
+
+## 14. Owner-approved Module 4 traversal design
+
+The runtime contract accepts `traversalMode: "strict" | "guided"`; omission defaults to `strict`. Strict mode keeps the original cursor over observed hyperlink order and does not score or reorder candidates. Guided mode uses the same iterative DFS frames, canonical visited-page set, parent/incoming-option evidence, run budget and lifecycle controls. It stores a separate index order for each frame, sorted by descending deterministic relevance score and then ascending original `orderIndex`. It does not mutate the provider's link array.
+
+The lightweight score uses already observed metadata:
+
+1. Verified canonical page ID equal to the resolved destination: **1000**.
+2. Exact normalized candidate title or observed link label equal to destination title: **950**, pending the normal canonical identity check before that candidate can count as the destination.
+3. Otherwise: `round(6 × T + 2.5 × K + L + 0.5 × C)`, where each component is in `[0, 100]`: `T` is normalized title bigram Dice similarity; `K` is destination-token overlap in candidate title, label and local context; `L` is label bigram Dice similarity; `C` is token overlap in local context. Ties preserve first original hyperlink order.
+
+The result retains every extracted option with its original position and carries score components, canonical-match/exact-title evidence and guided rank. Considered events expose original order and guided order separately. Relevance data is evidence for prioritization only; unresolved titles are still subject to existing lazy resolution, failure, timeout, cancellation and API limits. No score establishes an edge or route. No external AI service or model is used. Token overlap and character bigrams are weak proxies for semantic relevance, are language-specific, can be misled by ambiguous titles and may rank a dead end first. Scores are not probabilities and are not calibrated relevance values across unrelated searches.
+
+Guided scoring does not change source/snapshot isolation. The score inputs and every chosen path edge refer to the exact source observation already selected by the existing memory → SQLite → Kiwix → protected Live pipeline. Cache hits cannot combine Kiwix and Live link lists. Path reconstruction still validates the canonical target against the observed candidate identity and uses the original hyperlink evidence.

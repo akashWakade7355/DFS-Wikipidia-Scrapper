@@ -1,7 +1,7 @@
 # WikiPath performance analysis and source-aware retrieval
 
 **Date:** 2026-12-22
-**Scope:** Owner-authorized Modules 1–3 review, production source-aware Kiwix integration and Module 3.1 retrieval optimization. Strict DFS semantics, public API contract, SSE flow and frontend layout remain unchanged.
+**Scope:** Owner-authorized Modules 1–4, including source-aware Kiwix retrieval optimization and Guided DFS. Strict DFS semantics, provider safeguards and the established frontend result layout remain intact; Guided mode adds a compact selector and local score evidence.
 
 ## Current performance profile
 
@@ -167,11 +167,11 @@ The recorded first route was `Ada Lovelace → Ada Lovelace (microarchitecture) 
 
 Deterministic tests verify Kiwix-only retrieval with no Wikipedia requests, Live fallback for an archive miss, separate Kiwix/Live SQLite namespaces, Kiwix redirect evidence, cancellation without late fallback, bounded cache hits after provider restart, and identical cached/uncached DFS visit order, backtracking and exact path. End-to-end checks verify source labels in the existing interface. All Live benchmark requests used the configured scheduler, User-Agent, serial pacing, timeout, retry, request cap and response-size limit.
 
-Kiwix remains explicitly configured rather than enabled by default: the local server must be started against the configured ZIM, and the dataset covers only a subset of English Wikipedia. Local sources can produce different DFS routes because ZIM article observations can differ from current Live Wikipedia. The traversal sample also shows that Kiwix HTTP identity requests can substantially exceed unique article visits because DFS pre-resolves candidate links; HEAD requests avoid transferring full article bodies for those candidates. No route is shown as found unless the recorded traversal reaches it. Module 4 is not started, and no commit or push was made.
+Kiwix remains explicitly configured rather than enabled by default: the local server must be started against the configured ZIM, and the dataset covers only a subset of English Wikipedia. Local sources can produce different DFS routes because ZIM article observations can differ from current Live Wikipedia. The traversal sample also shows that Kiwix HTTP identity requests can substantially exceed unique article visits because DFS pre-resolves candidate links; HEAD requests avoid transferring full article bodies for those candidates. No route is shown as found unless the recorded traversal reaches it. At Module 3 closeout, Module 4 was not started; the later owner-approved Module 4 results are below.
 
 ## Module 3.1 — retrieval pipeline optimization
 
-**Verified:** 2026-12-22 on `performance-optimization`. Module 3 was committed first as `14c6765`. Module 3.1 changes are uncommitted and unpushed. No main-branch merge occurred. The existing 686,145,859-byte `wikipedia_en_computer_nopic_2026-12.zim` was reused; no additional dataset was downloaded. `.env` and the application's `graph.sqlite` were preserved. Temporary SQLite databases were created under `/private/tmp` and removed by the benchmark. Available disk space remained 50 GiB, above the 25 GiB requirement.
+**Verified:** 2026-12-22 on `performance-optimization`. Module 3 was committed first as `14c6765`; Module 3.1 was later committed and pushed as `fb80b0c` after the owner's explicit request. No main-branch merge occurred. The existing 686,145,859-byte `wikipedia_en_computer_nopic_2026-12.zim` was reused; no additional dataset was downloaded. `.env` and the application's `graph.sqlite` were preserved. Temporary SQLite databases were created under `/private/tmp` and removed by the benchmark. Available disk space remained 50 GiB, above the 25 GiB requirement.
 
 ### Root cause findings
 
@@ -227,4 +227,56 @@ The optimized benchmark recorded peak RSS from **701.1 to 729.6 MiB** across its
 
 Dataset coverage is partial: the Kiwix-only pair runs found Ada Lovelace → Computer and Computer → Artificial intelligence in the snapshot; Film/Marvel Comics and Mathematics/Algorithm did not resolve both inputs locally. Hybrid runs used Live observations where Kiwix was missing. The ZIM has no per-article revision IDs and its link graph may differ from current Wikipedia, so the recorded local route is snapshot-specific. The full DFS result remains in memory during each run and the per-search durations are provider/DFS measurements, not browser-rendering latency.
 
-Regression and final checks: the new lazy hybrid, duplicate normalized-key, in-flight request, negative TTL/source and snapshot invalidation, accurate HTTP error accounting, and exact DFS replay tests pass. `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**19 files / 141 tests**), `npm run test:e2e` (**6 tests**), `npm run build`, and `git diff --check` pass. Build still reports dependency annotation notices and the existing 534.06 kB minified chunk warning. The first sandboxed unit run failed because test-only localhost binding returned `EPERM`; the same suite passed with localhost socket permission. No request protections were loosened. Module 4 has not started; wait for owner approval.
+Module 3.1 closeout (historical status, before Module 4 authorization): the lazy hybrid, duplicate normalized-key, in-flight request, negative TTL/source and snapshot invalidation, accurate HTTP error accounting, and exact DFS replay tests passed. At that earlier point Module 4 had not started.
+
+## Module 4 — Strict DFS versus Guided DFS (2026-12-22)
+
+### Method and limits
+
+The benchmark reused the existing `wikipedia_en_computer_nopic_2026-12` ZIM, snapshot `sha256:20e58fa8ffbcaaaa8f4eab0a987508a034a0565602f16f2aca348879533f3bd4`, and fresh temporary SQLite files outside the repository. Every search ran in an isolated Node process. Each cache condition and mode used the same seven pairs and budgets 100, 500 and 1,000. Both Kiwix-only and hybrid had 21 runs per mode per cache condition. Hybrid's per-scenario Wikipedia API cap was four. Existing serial scheduling, request spacing, timeouts, cancellation and global limits remained active; no limit was raised or bypassed. The `.env`, existing application database and ZIM were not modified, and no dataset was downloaded.
+
+Pairs: Ada Lovelace → Computer; Computer → Artificial intelligence; Film → Marvel Comics; Mathematics → Algorithm; Python (programming language) → Machine learning; Apollo 11 → Moon; World War II → United Nations. The first four include the required examples; the last three extend the sample. “Cold” means fresh application caches and a new benchmark SQLite file; OS disk caches were not cleared. Warm SQLite reuses observations after process restart. Warm memory repeats retrieval in the same backend process. Hybrid was measured cold only because live article observations are mutable and live searches are intentionally bounded.
+
+The first full harness pass's hybrid request display subtracted local Kiwix requests from a Wikipedia-only counter, so that hybrid display was discarded. A later unprivileged hybrid attempt could not reach the loopback Kiwix service and was stopped at 40 scenarios; its partial results were also discarded. The completed hybrid rerun used local-network access, actual Wikipedia request counts and explicit inter-scenario scheduler spacing. The cold Kiwix-only rows came from the full pass; all hybrid rows below came from the completed 126-scenario rerun. Search times are summed and summarized per 21-scenario group; the hybrid matrix harness itself took **593.9 seconds** end to end.
+
+### Kiwix-only results
+
+| Cache condition | Mode | Found | Sum / mean / median search time (ms) | Visits | Backtracks | Mean found path clicks | Kiwix HTTP requests | Wikipedia API requests | Mean scoring time (ms/run) | Max isolated RSS |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cold | Strict | 7/21 | 82,893 / 3,947 / 24.1 | 1,253 | 6 | 145.9 | 2,709 | 0 | 0 | 702.7 MiB |
+| Cold | Guided | 9/21 | 2,702 / 128.7 / 24.1 | 24 | 0 | 1.7 | 63 | 0 | 2.96 | 320.4 MiB |
+| SQLite warm | Strict | 7/21 | 1,306 / 62.2 / 5.8 | 1,253 | 6 | 145.9 | 20 | 0 | 0 | 244.0 MiB |
+| SQLite warm | Guided | 9/21 | 256 / 12.2 / 5.3 | 24 | 0 | 1.7 | 0 | 0 | 3.10 | 134.8 MiB |
+| Memory warm | Strict | 7/21 | 800 / 38.1 / 0.7 | 1,253 | 6 | 145.9 | 20 | 0 | 0 | 317.4 MiB |
+| Memory warm | Guided | 9/21 | 63 / 3.0 / 0.6 | 24 | 0 | 1.7 | 0 | 0 | 2.14 | 135.8 MiB |
+
+Cold local requests fell **97.7%** (2,709 → 63), visits fell **98.1%** (1,253 → 24), and summed search duration fell **96.7%** (82.89 → 2.70 seconds, 30.7×). The warm SQLite comparison was 5.1× lower summed search time and 20 → 0 Kiwix requests. The warm-memory comparison was 12.7× lower and also 20 → 0 requests. Guided scoring averaged 2–3 ms per Kiwix-only search. The requests and visits are totals across the 21 budget/pair scenarios, not per single search.
+
+Kiwix-only Strict returned 7 Found, 2 Limit reached and 12 Incomplete outcomes. Guided returned 9 Found and 12 Incomplete outcomes. The incomplete cases could not resolve both requested inputs from this ZIM; they are not evidence that no route exists. The local coverage found both input pages for Ada → Computer, Computer → Artificial intelligence and Python → Machine learning. Strict needed budgets 500/1,000 for Computer → AI and Python → ML; Guided found these covered pairs at all three tested budgets. For the required examples, Ada → Computer used 37 Strict visits/35 clicks versus 2 Guided visits/1 click; Computer → AI used 191/186 versus 2/1 at budgets where Strict reached it.
+
+For Kiwix warm SQLite, the weighted SQLite lookup hit rate was 96.9% Strict and 60.0% Guided. The per-scenario mean memory-cache hit rate was 9.2% Strict and 8.9% Guided. For memory-warm runs, the weighted SQLite hit rate was 93.7% Strict and 0% Guided (Guided had no SQLite hits and 42 lower-tier lookups); the per-scenario mean memory hit rate was 47.7% Strict and 64.3% Guided. Lower Guided SQLite hit share reflects its smaller, differently composed retrieval set, not a cache correctness change. SQLite files ranged from 64 KiB to 15.6 MiB across Kiwix-only scenarios.
+
+### Hybrid cold results
+
+| Cache condition | Mode | Found | Sum / mean / median search time (ms) | Visits | Backtracks | Mean found path clicks | Kiwix HTTP requests | Wikipedia API requests | Mean scoring time (ms/run) | Max isolated RSS |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cold | Strict | 0/21 | 151,591 / 7,219 / 5,890 | 789 | 2 | — | 1,682 | 80 | 0 | 566.6 MiB |
+| Cold | Guided | 21/21 | 47,969 / 2,284 / 2,958 | 51 | 0 | 1.4 | 66 | 30 | 10.98 | 323.7 MiB |
+| SQLite warm | Strict | 0/21 | 102,679 / 4,889 / 4,746 | 829 | 2 | — | 40 | 80 | 0 | 322.1 MiB |
+| SQLite warm | Guided | 21/21 | 564 / 26.9 / 24.7 | 51 | 0 | 1.4 | 0 | 0 | 11.57 | 145.6 MiB |
+| Memory warm | Strict | 0/21 | 541 / 25.8 / 4.4 | 869 | 2 | — | 0 | 0 | 0 | 315.0 MiB |
+| Memory warm | Guided | 21/21 | 204 / 9.7 / 8.5 | 51 | 0 | 1.4 | 0 | 0 | 8.28 | 145.6 MiB |
+
+Cold Guided reduced local requests **96.1%** (1,682 → 66), Wikipedia API requests **62.5%** (80 → 30), and visits **93.5%** (789 → 51). Summed search time fell **68.4%** (151.59 → 47.97 seconds, 3.16×). Guided completed all 21 cold hybrid scenarios, each within the four-request cap. Strict completed none: 20 ended incomplete at the request cap and one hit the 100-article limit.
+
+For SQLite-warm runs, Guided needed 0 local/API requests versus Strict's 40 local and 80 API requests. The Strict SQLite cache was only partly warm because its cold runs had stopped at the API cap; its later traversal continued using protected Live requests and still ended incomplete. Guided found all 21 targets from cached observations. Summed SQLite-warm time was 102.68 seconds Strict versus 0.56 seconds Guided. For memory-warm runs both modes needed zero external requests; Guided still found all 21 while Strict remained incomplete, with summed times 0.54 versus 0.20 seconds.
+
+The warm cache rates are conditional on the observations each mode accumulated: weighted SQLite lookup hit rates were 84.2% Strict and 77.1% Guided after the cold seed; per-run mean memory hit rates were 8.2% and 18.1%. In memory-warm runs, per-run mean memory hit rates were 78.3% Strict and 100% Guided. The warm-stage outcomes are not independent live trials: they replay each mode's previously stored observations, so they isolate cache reuse and traversal behavior rather than representing a new Wikipedia sample. This is a bounded result for the current dataset and date, not a general claim about routes or completion rates.
+
+### Interpretation and remaining limits
+
+Exact canonical identity and title/label evidence were useful for these sampled destinations, but token overlap and bigram similarity can be misleading. Guided remains DFS and can descend into a highly scored dead end before considering other links; it does not guarantee a shorter path. The local ranking uses no external model and adds little measured CPU time, but its heuristic is language-specific and not a calibrated probability. All unvisited candidates remain in original link order with separate guided ranks; path evidence still comes only from canonicalized observed edges.
+
+The tested ZIM is computer-focused and does not include all Wikipedia. Four of seven pairs had unavailable local input coverage. Hybrid searches combine source-aware observations only through the existing isolated source/snapshot pipeline; measured runs used the protected Live fallback where needed. Live article identity or links can change between runs. Peak RSS was measured per isolated search process: maxima were lower for Guided in this sample, but these values are not a long-duration production memory guarantee. Existing bounded cache, run-store and SQLite limits remain unchanged. Browser rendering latency was not included in search duration.
+
+Module 4 adds tests while retaining the preexisting deterministic fixture suite. Final verification passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (20 files / 150 tests), `npm run test:e2e` (7 tests), `npm run build`, and `git diff --check`. The initial sandboxed unit attempt could not bind localhost (`EPERM`); the same suite passed with localhost socket access. Production build emitted two third-party Zod annotation notices and the Vite >500 kB warning (536.49 kB minified). This module is implemented on `performance-optimization`; it is not committed or merged. Stop here pending owner approval before final integration, deployment or a `main` merge.

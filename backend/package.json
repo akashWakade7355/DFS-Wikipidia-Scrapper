@@ -10,6 +10,7 @@
     "module3:benchmark": "node --env-file-if-exists=../.env --import tsx scripts/kiwix-integration-benchmark.ts",
     "module3:traversal-benchmark": "node --env-file-if-exists=../.env --import tsx scripts/kiwix-traversal-benchmark.ts",
     "module31:benchmark": "node --env-file-if-exists=../.env --import tsx scripts/module31-pipeline-benchmark.ts",
+    "module4:benchmark": "node --env-file-if-exists=../.env --import tsx scripts/module4-guided-benchmark.ts",
     "cache:benchmark": "node --env-file-if-exists=../.env --import tsx scripts/article-cache-benchmark.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc -p tsconfig.build.json"

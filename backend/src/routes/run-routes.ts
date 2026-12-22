@@ -193,6 +193,7 @@ export function createRunRouter(
           sourceUrl: parsed.data.sourceUrl,
           targetUrl: parsed.data.targetUrl,
           maxArticles: parsed.data.maxArticles,
+          traversalMode: parsed.data.traversalMode,
         },
         requestOwner(response),
       );

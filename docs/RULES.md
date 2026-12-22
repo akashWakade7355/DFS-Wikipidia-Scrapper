@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | RULES.md |
-| Version | 1.0 |
-| Status | Approved — development rules baseline |
-| Product baseline | PRD.md v1.3 |
-| Architecture baseline | ARCHITECTURE.md v1.1 |
-| Design baseline | DESIGN.md v1.0 |
+| Version | 1.1 |
+| Status | Approved baseline with owner-authorized Module 4 amendment |
+| Product baseline | PRD.md v1.4 |
+| Architecture baseline | ARCHITECTURE.md v1.4 |
+| Design baseline | DESIGN.md v1.2 |
 | Applies to | All human and AI-assisted MVP development |
 
 ## 1. Purpose
@@ -187,4 +187,14 @@ The project owner explicitly approved strict coding standards, continuous testin
 | Testing workflow | Continuous testing: test each task as it is built, with deterministic DFS fixtures first and applicable quality gates before marking completion |
 | Agent autonomy | Milestone-based: develop one approved task at a time, verify before moving on, and ask owner approval for material changes; routine implementation decisions can proceed inside approved scope |
 
-This is the approved version 1.0 development rules baseline. Retain all remaining drafted rules as the baseline. Carry these decisions into TASKS.md and AGENTS.md, and record material changes and verification outcomes in MEMORY.md. Any change to these approved rules requires project owner approval and updates to the affected documentation. No application implementation has started.
+This is the approved development rules baseline, with the Module 4 amendment below. Retain all remaining drafted rules as the baseline. Carry these decisions into TASKS.md and AGENTS.md, and record material changes and verification outcomes in MEMORY.md. Any further change to these approved rules requires project owner approval and updates to the affected documentation.
+
+## 14. Owner-approved Module 4 implementation rules
+
+- Strict DFS MUST remain the default and MUST preserve original option order and prior behavior for identical observations.
+- Guided DFS MUST remain iterative, stack-based depth-first search with canonical visited tracking, one active branch, cycle handling and actual backtracking. It MUST NOT use BFS, A*, bidirectional search or shortest-path logic.
+- Relevance scoring MUST use only locally available observed metadata. It MUST be deterministic, preserve original hyperlink indices, retain every valid candidate and provide a stable tie-break by original hyperlink order.
+- A score MUST NOT establish canonical identity, visitation, an edge or a path. The normal provider and canonical identity checks remain authoritative.
+- Search results MUST preserve exact observed hyperlink evidence and source/snapshot provenance. Guided exploration order is separate from DOM order.
+- Do not raise or bypass Wikimedia caps, pacing, serialization, cancellation or timeout controls to meet benchmark targets. Do not download another dataset without owner approval.
+- Tests MUST prove strict regression and guided priority, determinism, backtracking, cycles, misleading scores, unreachable destinations, exact path and source provenance. Frontend tests MUST exercise both modes.

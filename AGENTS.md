@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.4 (owner-authorized retrieval optimization)
+**Version:** 1.5 (owner-authorized Guided DFS)
 **Scope:** Entire WikiPath repository.
-**Current phase:** Module 3.1 retrieval pipeline optimization is complete; wait for owner approval before Module 4.
+**Current phase:** Module 4 Guided DFS is implemented and benchmarked on `performance-optimization`; await owner approval before final integration, deployment or merging to `main`.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -36,7 +36,7 @@ Finalizing planning documents, asking for a plan or opening this repository is n
 
 ## 3. Non-negotiable product requirements
 
-Build the local-first WikiPath MVP: an educational English Wikipedia directed-graph explorer using strict DFS. Both source and destination article URLs are mandatory, start empty on cold load, and require an explicit Start action. The approved article budget is 1–100,000 distinct visits (default 1,000); separate operational limits govern real requests.
+Build the local-first WikiPath MVP: an educational English Wikipedia directed-graph explorer with Strict DFS and owner-authorized Guided DFS. Strict is the default. Both source and destination article URLs are mandatory, start empty on cold load, and require an explicit Start action. The approved article budget is 1–100,000 distinct visits (default 1,000); separate operational limits govern real requests.
 
 The MVP must provide all three:
 - **Live search progress:** real current article, visit/depth/backtrack metrics, actual events and safe cancellation.
@@ -47,7 +47,7 @@ No source-only mode, BFS, all-path enumeration, account system, required databas
 
 ### Algorithm invariants
 
-Implement iterative TypeScript DFS with explicit stack frames, canonical page-ID visited set, ordered outgoing option cursors and first-visit parent/incoming-option records. Explore each first eligible unvisited branch before subsequent options; never sort links, prefer target-like links, jump ahead to a later direct destination link, or parallelize branches. Stop on the first target visit; target on the final allowed visit succeeds. If source equals target after resolution, return one unique article and zero clicks without expansion.
+Implement iterative TypeScript DFS with explicit stack frames, canonical page-ID visited set, first-visit parent/incoming-option records and one active branch at a time. In Strict mode use the original recorded hyperlink order exactly. In Guided mode keep original option records/order indexes unchanged and traverse separate candidate indexes by deterministic relevance rank, then original position for ties. Do not use BFS, parallelize branches or claim a shortest path. Stop on the first canonical target visit; target on the final allowed visit succeeds. If source equals target after resolution, return one unique article and zero clicks without expansion.
 
 Return the first actual route DFS discovers, never claim it is shortest or unique. Use observed link evidence; no invented routes, visits or counts. Count path clicks as route articles minus one. Keep visits, options examined/extracted, tree children, normal backtracks, failure returns and actual network requests distinct. A return to a parent is DFS state restoration, not proof of a reverse Wikipedia link.
 
@@ -66,7 +66,7 @@ Expected organization (create as needed through approved tasks):
 - `tests/` — deterministic fixtures, unit, integration and end-to-end tests
 - root `AGENTS.md`, README, workspace configuration, lockfile and sample environment configuration
 
-The backend owns traversal, run lifecycle, truthful metrics and event records. The GraphProvider abstraction owns graph retrieval. MediaWikiProvider is the only runtime provider; FixtureProvider may be injected by automated tests to drive the same DFS and its results must be explicitly labelled. Do not expose fixture selection through the frontend or public API. The frontend renders authoritative data and never implements a second crawler or DFS. Keep job management, stores, routes, UI and domain logic separate.
+The backend owns traversal, run lifecycle, truthful metrics and event records. The GraphProvider abstraction owns graph retrieval. Runtime retrieval follows memory → source-aware SQLite → local Kiwix when configured → protected Live Wikipedia fallback. Keep Live and Kiwix observations source/snapshot isolated. FixtureProvider may be injected by automated tests to drive either traversal mode and its results must be explicitly labelled. Do not expose fixture selection through the frontend or public API. The frontend renders authoritative data and never implements a second crawler or DFS. Keep job management, stores, routes, UI and domain logic separate.
 
 ## 5. Responsible retrieval, security and bounded resources
 
@@ -81,9 +81,9 @@ Read ARCHITECTURE §§4, 6, 7, 10 and RULES §§4, 6–7 before provider/API wor
 
 ## 6. UI rules
 
-Follow DESIGN v1.1: adaptive system light/dark theme without resetting active run state; top-down bounded React Flow exploration tree, side inspector on desktop and a separate full-width vertical path below; stacked layout on narrower screens. Preserve access to recorded branches, options and ordered history. Distinguish states with labels/shape/style as well as color. Exact path must remain accessible even for very long routes through bounded/paged presentation.
+Follow DESIGN v1.2: adaptive system light/dark theme without resetting active run state; top-down bounded React Flow exploration tree, side inspector on desktop and a separate full-width vertical path below; stacked layout on narrower screens. Preserve access to recorded branches, options and ordered history. Distinguish states with labels/shape/style as well as color. Exact path must remain accessible even for very long routes through bounded/paged presentation. Show Strict/Guided traversal choice and Guided score/rationale without changing the established layout.
 
-Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake live progress; runtime searches use Live Wikipedia, and any internal test fixture provenance remains truthfully labelled.
+Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake progress; runtime article and link provenance must identify the actual Kiwix snapshot or Live observation, while internal test fixtures remain truthfully labelled.
 
 ## 7. Required work loop
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–3.1 are complete. Module 3 was committed as `14c6765`; Module 3.1 changes remain uncommitted on `performance-optimization`. Nothing was pushed or merged. Preserve the existing ZIM and `.env`; wait for owner approval before Module 4.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–4 are complete. Modules 3 and 3.1 are committed and pushed on `performance-optimization` (`fb80b0c` is the Module 3.1 commit). Module 4 changes are verified on that branch and are not committed. Nothing is merged to `main`. Preserve the existing ZIM and `.env`; do not start final integration, deployment or merging before owner approval.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–3.1. Module 3.1 evidence is recorded in TASKS.md, PERFORMANCE.md and MEMORY.md. Wait for the owner's approval before Module 4. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–4. Module 4 evidence is recorded in TASKS.md, PERFORMANCE.md and MEMORY.md. Stop after Module 4 and wait for owner approval before final integration, deployment or merging to `main`. This file does not independently authorize work beyond the owner's current instructions.

@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const MIN_ARTICLE_BUDGET = 1;
 export const MAX_ARTICLE_BUDGET = 100_000;
 export const DEFAULT_ARTICLE_BUDGET = 1_000;
+export const TraversalModeSchema = z.enum(['strict', 'guided']);
+export type TraversalMode = z.infer<typeof TraversalModeSchema>;
 
 function isArticleUrlShape(value: string): boolean {
   try {
@@ -81,6 +83,7 @@ export const SearchProfileSchema = z.object({
   kiwixRequests: z.number().int().nonnegative().default(0),
   kiwixCacheHits: z.number().int().nonnegative().default(0),
   kiwixMs: z.number().nonnegative().default(0),
+  relevanceScoringMs: z.number().nonnegative().default(0),
 });
 export type SearchProfile = z.infer<typeof SearchProfileSchema>;
 
@@ -94,6 +97,7 @@ export const emptySearchProfile = (): SearchProfile => ({
   kiwixRequests: 0,
   kiwixCacheHits: 0,
   kiwixMs: 0,
+  relevanceScoringMs: 0,
 });
 
 export const SearchInputSchema = z
@@ -106,6 +110,7 @@ export const SearchInputSchema = z
       .min(MIN_ARTICLE_BUDGET)
       .max(MAX_ARTICLE_BUDGET)
       .default(DEFAULT_ARTICLE_BUDGET),
+    traversalMode: TraversalModeSchema.default('strict'),
   })
   .strict();
 export type SearchInput = z.infer<typeof SearchInputSchema>;
@@ -154,6 +159,18 @@ export const LinkOptionStatusSchema = z.enum([
 ]);
 export type LinkOptionStatus = z.infer<typeof LinkOptionStatusSchema>;
 
+export const RelevanceEvidenceSchema = z.object({
+  score: z.number().int().min(0).max(1_000),
+  guidedOrder: z.number().int().positive(),
+  canonicalIdentityMatch: z.boolean(),
+  exactTitleMatch: z.boolean(),
+  titleSimilarity: z.number().int().min(0).max(100),
+  keywordOverlap: z.number().int().min(0).max(100),
+  labelSimilarity: z.number().int().min(0).max(100),
+  contextOverlap: z.number().int().min(0).max(100),
+});
+export type RelevanceEvidence = z.infer<typeof RelevanceEvidenceSchema>;
+
 export const LinkOptionSchema = z.object({
   optionId: z.string().min(1),
   sourceId: z.string().min(1),
@@ -167,6 +184,7 @@ export const LinkOptionSchema = z.object({
   redirectChain: z.array(z.string().min(1)).default([]),
   status: LinkOptionStatusSchema,
   failureReason: z.string().min(1).optional(),
+  relevance: RelevanceEvidenceSchema.optional(),
 });
 export type LinkOption = z.infer<typeof LinkOptionSchema>;
 
@@ -261,6 +279,7 @@ export const TraversalEventSchema = z.discriminatedUnion('kind', [
     nodeId: z.string().min(1),
     optionId: z.string().min(1),
     orderIndex: z.number().int().nonnegative(),
+    guidedOrder: z.number().int().positive().optional(),
   }),
   EventBaseSchema.extend({
     kind: z.literal('link_skipped'),
@@ -307,6 +326,7 @@ export const SearchJobSchema = z.object({
   source: ArticleIdentitySchema.nullable(),
   target: ArticleIdentitySchema.nullable(),
   requestedArticleBudget: z.number().int().min(1).max(MAX_ARTICLE_BUDGET),
+  traversalMode: TraversalModeSchema.default('strict'),
   operationalLimits: OperationalLimitsSchema,
   providerKind: ProviderKindSchema,
   settingsStatus: z.enum([

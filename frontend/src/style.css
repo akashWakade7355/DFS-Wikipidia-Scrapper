@@ -124,7 +124,8 @@ button {
   font-size: 12px;
   font-weight: 450;
 }
-.form-panel input {
+.form-panel input,
+.form-panel select {
   width: 100%;
   height: 44px;
   padding: 0 12px;
@@ -132,12 +133,16 @@ button {
   border-radius: 7px;
   background: transparent;
 }
-.form-panel input:focus {
+.form-panel input:focus,
+.form-panel select:focus {
   outline: 3px solid #bfdbfe;
   border-color: #1d4ed8;
 }
 .budget-label {
   max-width: 280px;
+}
+.mode-label {
+  max-width: 320px;
 }
 .helper {
   font-size: 13px;
@@ -614,6 +619,9 @@ button {
   grid-column: 2;
   color: var(--secondary-text);
   font-size: 11px;
+}
+.option-list .relevance-details {
+  line-height: 1.45;
 }
 .status-pill {
   width: max-content;

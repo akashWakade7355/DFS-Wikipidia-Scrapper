@@ -1,6 +1,6 @@
 # WikiPath
 
-A local-first educational English Wikipedia graph explorer using strict depth-first search. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
+A local-first educational English Wikipedia graph explorer using Strict DFS or Guided DFS. Strict DFS is selected by default and preserves original link order; Guided DFS ranks observed candidate links using lightweight local relevance evidence while remaining a stack-based depth-first traversal. It does not guarantee the shortest path. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-If you do not already have a root `.env`, copy `.env.example` to `.env`; preserve an existing local `.env`. Open the application at **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to the API. There is no provider selector. Both URL fields start empty and require an explicit Start search action.
+If you do not already have a root `.env`, copy `.env.example` to `.env`; preserve an existing local `.env`. Open the application at **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to the API. The form offers Strict DFS (default) and Guided DFS traversal modes. Both URL fields start empty and require an explicit Start search action.
 
 To serve the built frontend and API from one Express origin on loopback:
 
@@ -44,6 +44,8 @@ The compatibility request field `provider` accepts only the literal `live`; it i
 Live requests remain disabled until the backend has a valid `WIKIPATH_WIKIMEDIA_CONTACT` and `WIKIPATH_WIKIMEDIA_LIVE=true` in the ignored root `.env`; restart the backend after changing them. When both Kiwix and Live are enabled, each source lookup checks memory and its own SQLite namespace, then tries Kiwix, then the protected Live provider. Kiwix is disabled unless `WIKIPATH_KIWIX_ENABLED=true` and the configured ZIM file is present. The Kiwix HTTP service must run on loopback; a missing page, unavailable service or failed extraction falls back to Live when Live is enabled. With Live disabled, an unavailable local article produces an incomplete search rather than a false unreachable result. The form reports the active source configuration and Live limits: one active run, at most 100 API requests per run, one request at a time, at least one second between requests, a 15-second request timeout, a three-minute run cap, bounded responses, retries and bounded article caches. The article budget does not grant permission to make that many Wikipedia requests. Keep real runs small; deterministic fixture graphs are used by automated tests.
 
 The default article budget is 1,000 (allowed range 1–100,000). The separate in-memory run store retains at most 20 jobs, up to 8 MB per run and 32 MB total; collection pages are capped at 200 records. Completed runs expire after one hour and run history is cleared on restart. Article identities, redirects and complete ordered link observations may persist in the optional SQLite cache; they expire after 24 hours by default and are shown as cached historical data. A resource cap can stop a search as incomplete while preserving retained evidence. The 100,000-node budget is algorithm-tested with fixtures; it is not a promise that a full-size result fits in the interactive store or that large live crawls are appropriate.
+
+Guided DFS prioritizes candidates using the destination and observed title, label and local context. It records a score and exploration rank separately from each link's original position. Exact destination titles still require the normal canonical identity check. Guided search explores one branch at a time, keeps backtracking and does not promise the shortest path. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-owner-approved-module-4-traversal-design) for the scoring formula and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured sample and limits.
 
 ### Persistent article cache
 
@@ -90,6 +92,6 @@ The existing ZIM, SQLite database and native Kiwix tools must stay outside the r
 
 Restart the backend after changing the environment. Kiwix coverage depends on the installed archive; this computer-focused dataset is not all of Wikipedia. The provider uses local HEAD requests for link identity checks and downloads/extracts full HTML only when DFS visits an article. It preserves ordered link evidence from the selected source, but the ZIM's observations can differ from current Live Wikipedia revisions and link ordering. Source and snapshot labels make that provenance visible.
 
-See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured Module 2 and Module 3 results, archive size/hash, bounded traversal results and limitations. All live benchmarks use the configured Wikimedia scheduler and its existing request safeguards.
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured Module 2, Module 3, Module 3.1 and Module 4 results, archive size/hash, bounded traversal results and limitations. All live benchmarks use the configured Wikimedia scheduler and its existing request safeguards.
 
 No public deployment or persistent run history is part of this MVP. Keep the service bound to loopback; run history remains in memory and clears on restart, while the optional article cache persists outside the repository.

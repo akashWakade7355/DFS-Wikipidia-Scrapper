@@ -4,8 +4,8 @@
 |---|---|
 | Project | WikiPath — Wikipedia Graph Explorer |
 | Document | PRD.md |
-| Version | 1.3 |
-| Status | Owner-authorized runtime provider update |
+| Version | 1.4 |
+| Status | Modules 1–4 owner-authorized; Guided DFS implemented |
 | Project owner | The student building WikiPath |
 | Primary algorithm | Depth-First Search (DFS) |
 | Initial test | Film → Marvel Comics |
@@ -14,9 +14,9 @@
 
 ## 1. Product overview
 
-WikiPath is an educational web application that treats Wikipedia as a directed graph. Every eligible article is a vertex, and every eligible hyperlink from one article to another is a directed edge. Instead of manually clicking through Wikipedia, a student supplies **both a source article and a destination article**. WikiPath extracts hyperlinks and applies DFS to discover a route. The MVP is a source-to-destination Path Finder with two primary result views: the DFS exploration tree and the exact navigation hierarchy.
+WikiPath is an educational web application that treats Wikipedia as a directed graph. Every eligible article is a vertex, and every eligible hyperlink from one article to another is a directed edge. Instead of manually clicking through Wikipedia, a student supplies **both a source article and a destination article**. WikiPath extracts hyperlinks and applies either Strict DFS or Guided DFS to discover a route. Both modes are stack-based depth-first traversal and provide the same two primary result views: the DFS exploration tree and the exact navigation hierarchy.
 
-The only runtime search source is Live English Wikipedia. The user interface has no provider selector, and the search API defaults to Live Wikipedia while rejecting explicit fixture-provider requests. Deterministic fixture data remains internal to automated testing and is not available as an application mode.
+Runtime retrieval uses the configured source-aware provider pipeline, with protected Live English Wikipedia fallback. Kiwix is available when its local dataset is configured, and its observations remain separate from Live data. The UI has no source/provider selector and fixture providers remain internal to deterministic automated tests.
 
 The product is inspired by Satya sir's classroom assignment:
 - Starting with a Wikipedia page, follow its first eligible unvisited hyperlink, continue deeper, then backtrack when no eligible unvisited link remains.
@@ -24,7 +24,7 @@ The product is inspired by Satya sir's classroom assignment:
 - Given a starting and ending article, find a linked route within a maximum budget of 10^5 (100,000) unique articles.
 - Automate article retrieval and link extraction; do not require a person to perform the clicks manually.
 
-The application must implement genuine DFS. It must not invent routes, silently substitute another algorithm, or present a fixed demonstration as a live result.
+Strict DFS is the default and preserves original hyperlink order exactly. Guided DFS may rank observed eligible candidates by local relevance evidence, but still explores one branch at a time with a stack, visited identities and backtracking. It must not invent routes, silently substitute BFS or another search algorithm, omit low-scoring candidates, or present a fixed demonstration as a live result. Neither mode guarantees a shortest path.
 
 ## 2. Problem, audience and goals
 
@@ -54,7 +54,7 @@ Each story describes a user need already within the approved P0 scope. The linke
 | US-04 | As a student, I want to inspect a branching DFS exploration tree after the run, with each article's observed link options and their exploration status, so that I can understand how one webpage can lead to multiple others. | FR-03, FR-06, FR-12 |
 | US-05 | As a student studying backtracking, I want to see which branch was exhausted and the actual ordered return events, so that I can understand when and why DFS returns to a previous page. | FR-05, FR-09, FR-12 |
 | US-06 | As a user seeking a destination article, I want the exact ordered hyperlink hierarchy from source to the destination, with the link label and URL for every transition, so that I can manually reproduce the found route on Wikipedia. | FR-07, FR-08 |
-| US-07 | As a user whose source and destination may have several routes, I want the application to return the first route found by strict DFS and explicitly distinguish it from a shortest path, so that I do not mistake one valid route for the optimal or only route. | FR-05, FR-07, FR-08, FR-11 |
+| US-07 | As a user whose source and destination may have several routes, I want the selected DFS mode to return the first route it discovers and explicitly distinguish it from a shortest path, so that I do not mistake one valid route for the optimal or only route. | FR-05, FR-07, FR-08, FR-11 |
 | US-08 | As a student, I want the click count on the found path to be displayed separately from the number of articles explored and backtracks, so that I can understand the difference between the discovered route length and search effort. | FR-08, FR-09, FR-11 |
 | US-09 | As a user, I want to configure a safe search budget, cancel long searches, and inspect partial results with a truthful final status, so that I retain control and do not confuse an interrupted or limited search with an impossible destination. | FR-07, FR-09, FR-10, FR-11, FR-12 |
 | US-10 | As a DSA instructor, I want the live traversal and post-search tree to accurately reflect observed edges, DFS order and backtracking, so that I can use the application to demonstrate DFS correctness rather than a fabricated animation. | FR-03, FR-05, FR-06, FR-08, FR-09, FR-12 |
@@ -273,3 +273,15 @@ Version 1.2 — documentation clarification:
 2. Explicitly defined multiple-route behavior: return the first valid route found by strict DFS, stop on the first target visit, and preserve the observed exploration tree. Added deterministic tests for a shorter alternative route and a later direct destination link. BFS and all-path enumeration are not MVP features.
 
 This document is the approved product requirements baseline. Architecture and design decisions must satisfy it. Any proposed scope or requirement change must be approved by the project owner and reflected in the affected project documents before implementation.
+
+## 13. Owner-approved amendment — Module 4 Guided DFS
+
+The owner approved Guided DFS as a second traversal mode. Strict DFS remains the default. Both modes use the same provider hierarchy, article observations, API limits, article budget, cancellation flow, result contracts and provenance rules.
+
+- Guided DFS scores candidates from available destination title, candidate title, observed link label and local context. Exact canonical destination identity is highest priority. An exact normalized title or label can rank next while canonical identity is verified through the normal provider path; it cannot by itself prove the target was reached.
+- A candidate's score changes only its position in the exploration order. The original link list, DOM order, `orderIndex`, href, label, context and source/snapshot evidence remain unchanged. A separate guided rank records the order in which candidates were considered.
+- Guided traversal remains iterative DFS: the top-ranked eligible candidate descends first, alternatives remain recorded and available, cycle detection and backtracking remain active, and every path transition comes from an observed hyperlink. The first actual route found under this order is returned.
+- Guided DFS does not guarantee the shortest path. Its relevance estimate is deterministic and lightweight, not a semantic model or proof that two topics are connected.
+- Acceptance evidence includes strict-order regression, exact-target priority, deterministic scoring/ties, cycles, backtracking, misdirection, unreachable target, exact path reconstruction, source provenance and both frontend modes.
+
+Module 4 benchmark results and limits are in [PERFORMANCE.md](PERFORMANCE.md). No further dataset was downloaded, and the Module 4 branch is not merged to `main`.

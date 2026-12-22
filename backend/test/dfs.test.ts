@@ -18,7 +18,7 @@ import {
 function page(
   pageId: string,
   title: string,
-  outgoing: Array<[string | null, string]> = [],
+  outgoing: Array<[string | null, string, string?]> = [],
 ): FixtureArticle {
   const identity: ArticleIdentity = {
     pageId,
@@ -29,13 +29,13 @@ function page(
     redirectChain: [],
   };
   const options: LinkOption[] = outgoing.map(
-    ([targetId, targetTitle], orderIndex) => ({
+    ([targetId, targetTitle, observedLabel], orderIndex) => ({
       optionId: `${pageId}:${orderIndex}`,
       sourceId: pageId,
       orderIndex,
       originalHref: `/wiki/${encodeURIComponent(targetTitle.replaceAll(' ', '_'))}`,
       safeClickUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(targetTitle.replaceAll(' ', '_'))}`,
-      observedLabel: `anchor ${targetTitle}`,
+      observedLabel: observedLabel ?? `anchor ${targetTitle}`,
       context: null,
       targetReference: targetTitle,
       targetPageId: targetId,
@@ -50,6 +50,7 @@ function searchInput(
   sourceUrl: string,
   targetUrl: string,
   maxArticles = 1_000,
+  traversalMode: 'strict' | 'guided' = 'strict',
 ) {
   const articleUrl = (value: string) =>
     value.startsWith('https://')
@@ -59,6 +60,7 @@ function searchInput(
     sourceUrl: articleUrl(sourceUrl),
     targetUrl: articleUrl(targetUrl),
     maxArticles,
+    traversalMode,
   });
 }
 
@@ -161,6 +163,124 @@ describe('iterative DFS traversal order', () => {
     expect(result.status).toBe('found');
     expect(result.visitSequence).toEqual(['s', 'a', 't']);
     expect(result.optionsByNode['a']?.[0]?.status).toBe('already_visited');
+  });
+});
+
+describe('guided iterative DFS mode', () => {
+  it('prioritizes a canonical destination candidate without changing original link order', async () => {
+    const provider = new FixtureProvider([
+      page('source', 'Source', [
+        ['branch', 'Unrelated branch'],
+        ['target', 'Artificial intelligence'],
+      ]),
+      page('branch', 'Unrelated branch'),
+      page('target', 'Artificial intelligence'),
+    ]);
+
+    const result = await runDepthFirstSearch(
+      provider,
+      searchInput('Source', 'Artificial intelligence', 10, 'guided'),
+    );
+    const rootOptions = result.optionsByNode['source'] ?? [];
+    const rootConsidered = result.events.filter(
+      (event) => event.kind === 'link_considered' && event.nodeId === 'source',
+    );
+
+    expect(result.status).toBe('found');
+    expect(result.visitSequence).toEqual(['source', 'target']);
+    expect(result.path?.pathClickCount).toBe(1);
+    expect(result.path?.steps[0]).toMatchObject({
+      observedLabel: 'anchor Artificial intelligence',
+      originalHref: '/wiki/Artificial_intelligence',
+      next: { pageId: 'target', title: 'Artificial intelligence' },
+    });
+    expect(rootOptions.map((option) => option.orderIndex)).toEqual([0, 1]);
+    expect(rootOptions.map((option) => option.relevance?.guidedOrder)).toEqual([
+      2, 1,
+    ]);
+    expect(rootOptions[1]?.relevance).toMatchObject({
+      score: 1_000,
+      canonicalIdentityMatch: true,
+    });
+    expect(rootConsidered[0]).toMatchObject({
+      kind: 'link_considered',
+      orderIndex: 1,
+      guidedOrder: 1,
+    });
+    expect(result.profile.relevanceScoringMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('backtracks through misleading high scores, handles cycles and still explores lower ranked links', async () => {
+    const provider = new FixtureProvider([
+      page('source', 'Source', [
+        ['misleading', 'Misleading article', 'Goal concept'],
+        ['alternative', 'Alternative', 'another option'],
+      ]),
+      page('misleading', 'Misleading article', [
+        ['source', 'Source'],
+        ['dead', 'Dead end'],
+      ]),
+      page('dead', 'Dead end'),
+      page('alternative', 'Alternative', [['target', 'Goal concept']]),
+      page('target', 'Goal concept'),
+    ]);
+
+    const result = await runDepthFirstSearch(
+      provider,
+      searchInput('Source', 'Goal concept', 10, 'guided'),
+    );
+    const rootOptions = result.optionsByNode['source'] ?? [];
+
+    expect(result.status).toBe('found');
+    expect(result.visitSequence).toEqual([
+      'source',
+      'misleading',
+      'dead',
+      'alternative',
+      'target',
+    ]);
+    expect(result.metrics.normalBacktracks).toBe(2);
+    expect(
+      result.events.some(
+        (event) =>
+          event.kind === 'link_skipped' && event.nodeId === 'misleading',
+      ),
+    ).toBe(true);
+    expect(result.path?.steps.map((step) => step.from.pageId)).toEqual([
+      'source',
+      'alternative',
+    ]);
+    expect(result.path?.steps[0]).toMatchObject({
+      observedLabel: 'another option',
+      next: { pageId: 'alternative' },
+    });
+    expect(rootOptions.map((option) => option.orderIndex)).toEqual([0, 1]);
+    expect(rootOptions[0]?.relevance?.score).toBeGreaterThan(
+      rootOptions[1]?.relevance?.score ?? 0,
+    );
+    expect(rootOptions[0]?.relevance?.guidedOrder).toBe(1);
+    expect(rootOptions[1]?.relevance?.guidedOrder).toBe(2);
+    expect(
+      result.nodes.find((node) => node.nodeId === 'source')?.observationSource,
+    ).toBe('fixture');
+    expect(result.path?.providerKind).toBe('fixture');
+  });
+
+  it('reports an unreachable destination after guided cycle-safe exploration', async () => {
+    const provider = new FixtureProvider([
+      page('source', 'Source', [['loop', 'Loop']]),
+      page('loop', 'Loop', [['source', 'Source']]),
+      page('target', 'Missing target'),
+    ]);
+    const result = await runDepthFirstSearch(
+      provider,
+      searchInput('Source', 'Missing target', 10, 'guided'),
+    );
+
+    expect(result.status).toBe('search_exhausted');
+    expect(result.path).toBeNull();
+    expect(result.visitSequence).toEqual(['source', 'loop']);
+    expect(result.optionsByNode['loop']?.[0]?.status).toBe('already_visited');
   });
 });
 

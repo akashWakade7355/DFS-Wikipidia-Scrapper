@@ -23,6 +23,7 @@ import {
   type GraphProvider,
   type ProviderResult,
 } from '../providers/graph-provider.js';
+import { rankGuidedOptions } from './relevance-scoring.js';
 
 type EventBaseField = 'jobId' | 'sequence' | 'observedAt' | 'metrics';
 type EventPayload = TraversalEvent extends infer Event
@@ -35,6 +36,7 @@ interface StackFrame {
   article: ArticleIdentity;
   nextOptionIndex: number;
   options?: LinkOption[];
+  candidateOrder?: number[];
   extractionState?: GraphObservation['extractionState'];
   resolutions?: Map<number, ArticleResolution>;
 }
@@ -302,7 +304,7 @@ export async function runDepthFirstSearch(
 
   const preResolveOptions = async (
     frame: StackFrame,
-    startIndex: number,
+    startCursor: number,
   ): Promise<void> => {
     if (!provider.resolveArticles || !frame.options) return;
     // Batch identity metadata only; the DFS cursor still consumes and enters
@@ -311,10 +313,11 @@ export async function runDepthFirstSearch(
     const indices: number[] = [];
     const references: string[] = [];
     for (
-      let index = startIndex;
-      index < frame.options.length && indices.length < 50;
-      index += 1
+      let cursor = startCursor;
+      cursor < frame.options.length && indices.length < 50;
+      cursor += 1
     ) {
+      const index = frame.candidateOrder?.[cursor] ?? cursor;
       const option = frame.options[index]!;
       if (option.targetPageId !== null || frame.resolutions.has(index))
         continue;
@@ -512,7 +515,7 @@ export async function runDepthFirstSearch(
             handleCancellation();
             break;
           }
-          const options = observation.options.map(cloneOption);
+          let options = observation.options.map(cloneOption);
           if (
             options.some(
               (option, index) =>
@@ -524,6 +527,13 @@ export async function runDepthFirstSearch(
               'invalid_data',
               'Provider returned options outside source/order contract',
             );
+          }
+          if (input.traversalMode === 'guided') {
+            const scoringStartedAt = performance.now();
+            const ranked = rankGuidedOptions(options, destinationArticle);
+            profile.relevanceScoringMs += performance.now() - scoringStartedAt;
+            options = ranked.options;
+            frame.candidateOrder = ranked.candidateOrder;
           }
           frame.options = options;
           frame.extractionState = observation.extractionState;
@@ -589,7 +599,9 @@ export async function runDepthFirstSearch(
         }
       }
 
-      const option = frame.options[frame.nextOptionIndex];
+      const optionCursor = frame.nextOptionIndex;
+      const optionIndex = frame.candidateOrder?.[optionCursor] ?? optionCursor;
+      const option = frame.options[optionIndex];
       if (option) {
         frame.nextOptionIndex += 1;
         metrics.linksExamined += 1;
@@ -598,6 +610,9 @@ export async function runDepthFirstSearch(
           nodeId: frame.article.pageId,
           optionId: option.optionId,
           orderIndex: option.orderIndex,
+          ...(option.relevance
+            ? { guidedOrder: option.relevance.guidedOrder }
+            : {}),
         });
         if (await yieldIfNeeded()) break;
 
@@ -605,7 +620,7 @@ export async function runDepthFirstSearch(
         let resolvedDestination: ArticleIdentity | null = null;
         if (destinationId === null) {
           try {
-            let resolution = frame.resolutions?.get(frame.nextOptionIndex - 1);
+            let resolution = frame.resolutions?.get(optionIndex);
             if (
               !resolution &&
               provider.resolveArticles &&
@@ -613,8 +628,8 @@ export async function runDepthFirstSearch(
             ) {
               // Direct providers can batch cheaply. Hybrid batches would also
               // probe every candidate in Kiwix before DFS reaches that option.
-              await preResolveOptions(frame, frame.nextOptionIndex - 1);
-              resolution = frame.resolutions?.get(frame.nextOptionIndex - 1);
+              await preResolveOptions(frame, optionCursor);
+              resolution = frame.resolutions?.get(optionIndex);
             }
             const resolved = resolution
               ? resolution.identity

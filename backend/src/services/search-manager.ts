@@ -201,6 +201,7 @@ export class SearchManager {
       requestedArticleBudget: input.maxArticles ?? DEFAULT_ARTICLE_BUDGET,
       operationalLimits: this.liveOperationalLimits,
       providerKind: providerInstance.kind,
+      traversalMode: input.traversalMode,
       settingsStatus:
         providerInstance.kind === 'live'
           ? this.liveSettingsStatus

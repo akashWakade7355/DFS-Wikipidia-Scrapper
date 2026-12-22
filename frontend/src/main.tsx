@@ -32,6 +32,7 @@ import {
   type PathUnavailable,
   type SearchJob,
   type TraversalEvent,
+  type TraversalMode,
 } from '@wikipath/shared';
 import {
   getTraversalVisualCue,
@@ -116,6 +117,26 @@ function displayState(job: SearchJob): string {
   }[job.state];
 }
 
+function relevanceDescription(option: LinkOption): string {
+  const evidence = option.relevance;
+  if (!evidence) return '';
+  const reasons: string[] = [];
+  if (evidence.canonicalIdentityMatch) reasons.push('canonical destination ID');
+  else if (evidence.exactTitleMatch)
+    reasons.push('exact title; ID checked when resolved');
+  if (evidence.titleSimilarity > 0)
+    reasons.push(`title similarity ${evidence.titleSimilarity}%`);
+  if (evidence.keywordOverlap > 0)
+    reasons.push(`keyword overlap ${evidence.keywordOverlap}%`);
+  if (evidence.labelSimilarity > 0)
+    reasons.push(`label similarity ${evidence.labelSimilarity}%`);
+  if (evidence.contextOverlap > 0)
+    reasons.push(`context overlap ${evidence.contextOverlap}%`);
+  if (reasons.length === 0)
+    reasons.push('original link order breaks score ties');
+  return reasons.join(' · ');
+}
+
 function sourceLabel(source?: ArticleDataSource): string {
   switch (source) {
     case 'kiwix':
@@ -133,6 +154,7 @@ function App() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [budget, setBudget] = useState(1000);
+  const [traversalMode, setTraversalMode] = useState<TraversalMode>('strict');
   const [liveEnabled, setLiveEnabled] = useState(false);
   const [kiwixEnabled, setKiwixEnabled] = useState(false);
   const [kiwixSnapshotVersion, setKiwixSnapshotVersion] = useState<
@@ -636,6 +658,7 @@ function App() {
           sourceUrl,
           targetUrl,
           maxArticles: budget,
+          traversalMode,
         }),
       });
       setJob(result.job);
@@ -754,8 +777,8 @@ function App() {
           <p className="eyebrow">WIKIPEDIA · DEPTH-FIRST SEARCH</p>
           <h1>Find a path through Wikipedia</h1>
           <p className="intro">
-            Follow observed article links in order. DFS returns its first route;
-            it may not be the shortest.
+            Choose strict link-order DFS or guided DFS. Both use a real
+            depth-first stack and backtracking.
           </p>
           <form onSubmit={(event) => void startSearch(event)} noValidate>
             <label>
@@ -794,6 +817,24 @@ function App() {
                 onChange={(event) => setBudget(Number(event.target.value))}
               />
             </label>
+            <label className="mode-label">
+              Traversal mode
+              <select
+                aria-label="Traversal mode"
+                value={traversalMode}
+                onChange={(event) =>
+                  setTraversalMode(event.target.value as TraversalMode)
+                }
+              >
+                <option value="strict">Strict DFS</option>
+                <option value="guided">Guided DFS</option>
+              </select>
+            </label>
+            <p className="helper mode-help">
+              {traversalMode === 'guided'
+                ? 'Guided DFS prioritizes observed links using destination title, link label and local context. It remains depth-first, checks canonical identities, and does not guarantee the shortest path.'
+                : 'Strict DFS follows the original hyperlink order and returns the first route it discovers; it does not guarantee the shortest path.'}
+            </p>
             <p className="helper" role="status">
               {!liveConfigurationLoaded
                 ? 'Checking local Kiwix and Live Wikipedia availability…'
@@ -826,7 +867,8 @@ function App() {
           <section className="run-header">
             <div>
               <p className="eyebrow">
-                {job.providerKind.toUpperCase()} PROVIDER · STRICT DFS
+                {job.providerKind.toUpperCase()} PROVIDER ·{' '}
+                {job.traversalMode === 'guided' ? 'GUIDED DFS' : 'STRICT DFS'}
               </p>
               <h1>
                 {job.source?.title ?? sourceUrl.split('/').at(-1)}{' '}
@@ -894,11 +936,19 @@ function App() {
               <strong>{displayState(job)}</strong>
               <span>
                 {job.state === 'found'
-                  ? `${pathTotal} observed link clicks · first route found by DFS`
+                  ? job.traversalMode === 'guided'
+                    ? `${pathTotal} observed link clicks · relevance-prioritized DFS; not guaranteed shortest`
+                    : `${pathTotal} observed link clicks · first route found by strict DFS`
                   : (job.terminalReason ??
                     pathUnavailable?.reason ??
                     'Partial exploration records are available below.')}
               </span>
+              {job.traversalMode === 'guided' && terminal && (
+                <span>
+                  Relevance scoring overhead:{' '}
+                  {job.profile.relevanceScoringMs.toFixed(2)} ms
+                </span>
+              )}
             </div>
           )}
           {terminal && ['live', 'hybrid'].includes(job.providerKind) && (
@@ -1201,6 +1251,16 @@ function App() {
                                 : 'Target not resolved'}
                             </small>
                             {option.context && <small>{option.context}</small>}
+                            {job.traversalMode === 'guided' &&
+                              option.relevance && (
+                                <small className="relevance-details">
+                                  Guided priority #
+                                  {option.relevance.guidedOrder}
+                                  {' · '}score {option.relevance.score}/1000
+                                  {' · '}
+                                  {relevanceDescription(option)}
+                                </small>
+                              )}
                           </li>
                         ))}
                     </ol>
@@ -1268,8 +1328,11 @@ function App() {
             {path && (
               <>
                 <p className="helper">
-                  {pathTotal} clicks · first route found by DFS, not necessarily
-                  the shortest. Each article and link lists its recorded source.
+                  {pathTotal} clicks ·{' '}
+                  {job.traversalMode === 'guided'
+                    ? 'Guided DFS prioritizes relevance and does not guarantee the shortest path.'
+                    : 'Strict DFS follows original link order and does not guarantee the shortest path.'}{' '}
+                  Each article and link lists its recorded source.
                 </p>
                 <ol className="path-steps">
                   <li className="path-article">

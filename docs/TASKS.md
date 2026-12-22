@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.5 |
-| Status | M7 and Modules 1–3.1 complete; awaiting owner approval for Module 4 |
-| Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
-| Baselines | PRD.md v1.3; ARCHITECTURE.md v1.1; DESIGN.md v1.1; RULES.md v1.0 |
+| Version | 1.6 |
+| Status | M7 and Modules 1–4 implemented and verified |
+| Scope | P0 English Wikipedia source-to-destination Strict DFS and Guided DFS |
+| Baselines | PRD.md v1.4; ARCHITECTURE.md v1.4; DESIGN.md v1.2; RULES.md v1.1 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 core tasks and Modules 1–3.1 complete |
-| Current milestone | Module 3.1 complete; stop before Module 4 |
-| Start authorization | GRANTED — T01–T30 and post-release Modules 1–3.1; Module 4 awaits owner approval |
+| Current implementation progress | 30/30 core tasks and Modules 1–4 complete |
+| Current milestone | Module 4 complete; stop before final integration/deployment/main merge |
+| Start authorization | GRANTED — T01–T30 and post-release Modules 1–4; no authorization to merge to main or deploy |
 
 ## 1. Purpose and execution policy
 
@@ -322,7 +322,7 @@ Validation: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm te
 
 ## Post-release Module 3.1 — retrieval pipeline optimization (complete, 2026-12-22)
 
-The owner approved this intermediate milestone on `performance-optimization` before Module 4. Module 3 is committed as `14c6765`; do not merge to `main`, push or start Guided DFS. Preserve the source-aware memory → SQLite → Kiwix → Live fallback hierarchy, exact link evidence/order, source/snapshot isolation, API safeguards, frontend design and strict DFS result semantics. Reuse the existing computer-focused ZIM and external database area; do not download data.
+At the start of this intermediate milestone, the owner directed work on `performance-optimization`, with no merge or Module 4 work. The later explicit Module 4 approval superseded that stop. Module 3.1 was subsequently committed and pushed as `fb80b0c` on that branch; it was not merged to `main`. Preserve the source-aware memory → SQLite → Kiwix → Live fallback hierarchy, exact link evidence/order, source/snapshot isolation, API safeguards, frontend design and strict DFS result semantics. Reuse the existing computer-focused ZIM and external database area; do not download data.
 
 ### Root cause analysis
 
@@ -342,7 +342,7 @@ The owner approved this intermediate milestone on `performance-optimization` bef
 
 The Kiwix-only cold suite fell from 14,534 to 1,244 local requests (91.4% fewer) and from 80.15 s to 39.04 s of summed scenario time (2.05× faster) with identical outcomes, visits, backtracking and exact found paths. Warm SQLite local requests fell 19 → 0 and summed search time 841 → 378 ms; warm memory local requests fell 19 → 0 and summed search time 739 → 346 ms. Across the four 100-page hybrid cold searches, local HTTP requests fell 4,231 → 250 (94.1% fewer); Wikipedia remained 20 requests per search at the unchanged benchmark cap. The hybrid search set achieved a 1.11× speedup (9.6% less elapsed time) by summed per-search duration. Full rows, cache rates, coverage and caveats are in PERFORMANCE.md.
 
-Final checks: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (19 files / 141 tests), `npm run test:e2e` (6 tests), `npm run build` and `git diff --check` passed. Build retains dependency annotation notices and the existing Vite bundle-size warning. Module 3.1 is complete on `performance-optimization`; it is uncommitted and unpushed. Stop here and wait for owner approval before Module 4.
+Module 3.1 checks passed at its closeout: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (19 files / 141 tests), `npm run test:e2e` (6 tests), `npm run build` and `git diff --check`. The build had dependency annotation notices and a Vite bundle-size warning. The owner later explicitly requested the Module 3.1 commit/push; it is now commit `fb80b0c` on `performance-optimization`. Module 4's final checks are recorded in the later Module 4 section.
 
 ## 11. Acceptance traceability
 
@@ -415,3 +415,21 @@ The project owner explicitly approved the algorithm-first approach, 30 implement
 | Initial release | Local-first MVP; no public deployment in these tasks (already required by baselines) |
 
 This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18, T19–T22, T23–T26, and T27–T30. G0 and G1–G7 are recorded as passed; all T01–T30 are verified complete. Exact dependency versions, extraction selectors and compliant operational settings were verified and recorded in MEMORY.md. The release is local-only; public deployment was not authorized.
+
+## 15. Post-release Module 4 — Guided DFS (complete, 2026-12-22)
+
+Owner authorization: implement Guided DFS while preserving strict mode, the retrieval hierarchy, request safeguards, source provenance and frontend layout. Module 3.1 was already committed and pushed as `fb80b0c` on `performance-optimization`. Module 4 remains uncommitted on that branch and is not merged to `main`.
+
+- [x] Shared contracts accept `strict` and `guided`; omission defaults to strict, and job results record the mode.
+- [x] Strict mode retains original option order. Guided mode uses an additional per-frame index order, stable score ordering and original-order ties. Original link records and `orderIndex` remain unchanged.
+- [x] Score exact canonical destination identity highest; score normalized exact titles/labels next; otherwise use local title, token, label and context evidence. Keep all options; no network-based per-candidate semantic calls.
+- [x] Preserve canonical identity verification, path reconstruction, cycles/backtracking, budget, cancellation, exact hyperlink evidence and source/snapshot boundaries.
+- [x] Add the traversal selector, guided explanation and score/reason inspector without changing the established layout.
+- [x] Add unit, service, API, contract and Playwright coverage for strict regression and guided mode behavior.
+- [x] Run the isolated Kiwix-only cold/SQLite-warm/memory-warm and hybrid cold matrix for seven pairs at budgets 100/500/1,000 with the same existing ZIM. No dataset was downloaded.
+
+The complete measured results, outcomes, rates, memory and limitations are in PERFORMANCE.md. Summary: Kiwix-only cold request count 2,709 → 63 (97.7% lower), summed search duration 82.89 → 2.70 seconds (30.7× lower), and found scenarios 7/21 → 9/21. In hybrid cold runs, local requests were 1,682 → 66 (96.1% lower), Wikipedia API requests 80 → 30 (62.5% lower), summed search duration 151.59 → 47.97 seconds (3.16× lower), and Found outcomes 0/21 → 21/21. In SQLite-warm hybrid runs Guided made zero local/API requests, versus Strict's 40 local and 80 API requests; only Guided found the destination in all 21 runs. In memory-warm hybrid runs both modes made zero provider requests, with Guided finding 21/21 and Strict 0/21. These are bounded observations from one computer-focused ZIM and live Wikipedia snapshot; they do not establish general success rates.
+
+Module 4 is complete. Next action: present the evidence and stop for owner approval before final integration, deployment or merging to `main`.
+
+Final verification passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 150 tests**), `npm run test:e2e` (**7 tests**), `npm run build` and `git diff --check`. The first sandboxed unit run failed only because localhost binding returned `EPERM`; with local fixture-server socket access it passed. Production build emitted the existing third-party Zod annotation notices and a Vite chunk-size warning (536.49 kB minified). The branch is `performance-optimization`, still tracks `origin/performance-optimization` at `fb80b0c`, and has only uncommitted Module 4 changes. No commit, push, merge or deployment was made for Module 4.

@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | DESIGN.md |
-| Version | 1.1 |
-| Status | Owner-authorized runtime provider update |
-| Requirements baseline | PRD.md v1.3 |
-| Technical baseline | ARCHITECTURE.md v1.1 |
-| Scope | MVP: strict source-to-destination DFS Path Finder |
+| Version | 1.2 |
+| Status | Module 4 Guided DFS interface implemented |
+| Requirements baseline | PRD.md v1.4 |
+| Technical baseline | ARCHITECTURE.md v1.4 |
+| Scope | MVP: Strict or Guided source-to-destination DFS Path Finder |
 | Visual direction | Adaptive light/dark, graph-first technical workspace with vertical results and event-driven traversal animation |
 
 > This document specifies the frontend experience, visual language, component behavior and design acceptance criteria. It is not application implementation. The original branching-tree and linear-link sketches supplied by the owner are the conceptual references. The previous animated preview is illustrative, not evidence of a real Wikipedia route or finalized interface.
@@ -107,7 +107,7 @@ Only source and destination are required user-entered input fields; maximum arti
 - Labels: Source article URL, Destination article URL, Maximum unique articles.
 - Both URL fields have clear required indicators; use type/url and accessible descriptive help, paste-friendly controls and full-value interaction even when a long URL is visually shortened.
 - Budget accepts integer 1–100,000, with explicit default. Applicable live request/time limits and data-source constraints are displayed near Start; distinguish requested article budget from operational caps.
-- Live Wikipedia is the only runtime search source. Do not display a provider or demo selector; show an actionable unavailable message and disable Start if live access is not configured.
+- Do not display a provider or fixture-demo selector. The traversal selector is separate. Identify the actual configured Kiwix/Live source provenance and show an actionable unavailable message if no runtime source can retrieve the requested input.
 - Enable Start only when local shape checks pass on both URLs and budget. Resolve article identities on the backend after Start; display a brief Validating state, actionable missing/invalid URL messages and provider-error states.
 - About DFS is a small nonessential educational explanation, expandable inline; not a separate feature or route. Avoid mandatory tutorials.
 - Use plain CTA “Start search”. Show “Validating…” / “Starting…” while a request is pending, not an endless spinner. Prevent duplicate starts. Restore inputs after invalid validation and focus the first invalid field or error summary.
@@ -369,7 +369,7 @@ Components consume shared application contracts. They do not implement graph tra
 - [ ] Desktop and mobile widths have no unwanted horizontal page overflow, clipping or overlapping controls; keyboard and reduced-motion behavior pass checks.
 - [ ] Text, states, focus and essential graph marks pass contrast/accessibility review; no meaning is color-only.
 - [ ] Runtime searches use Live Wikipedia only; internal mock/fixture providers are reachable only through automated test injection and never through the frontend or public API.
-- [ ] UI implements PRD v1.3 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
+- [ ] UI implements PRD v1.4 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
 
 ## 13. Approved design decisions and change control
 
@@ -393,3 +393,9 @@ This is the approved version 1.0 design baseline. The implementation must preser
 - React Flow accessibility guidance: https://reactflow.dev/learn/advanced-use/accessibility
 - WCAG 2.2 contrast guidance: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum
 - Reduced-motion media feature: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/%40media/prefers-reduced-motion
+
+## 15. Owner-approved Module 4 interface addition
+
+The existing search form has a compact traversal-mode selector with **Strict DFS** selected by default and **Guided DFS** as the second option. The helper text says that guided mode prioritizes relevant observed links, remains depth-first and does not guarantee the shortest path. The selector does not alter the established responsive form layout or result arrangement.
+
+In Guided mode the existing article option inspector retains original hyperlink order and displays each candidate's guided priority rank, numeric score and available reasons (canonical destination match, exact title/label, title similarity, keyword overlap, label similarity and local context overlap). A guided rank is distinct from DOM `orderIndex`; no low-score option is hidden. Strict mode communicates original-order traversal and does not show fabricated relevance evidence. The selected mode is visible in run results and uses the existing accessible labels, adaptive theme and responsive behavior.

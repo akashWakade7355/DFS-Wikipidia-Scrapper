@@ -8,6 +8,7 @@ test('requires both valid English Wikipedia article URLs', async ({ page }) => {
   ).toBeVisible();
   const start = page.getByRole('button', { name: 'Start search' });
   await expect(start).toBeDisabled();
+  await expect(page.getByLabel('Traversal mode')).toHaveValue('strict');
   const providerConfiguration = await page.request
     .get('/api/health')
     .then((response) => response.json());
@@ -147,9 +148,12 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   expect(visibleDesktopGraph).toBe(true);
   await expect(page.locator('.react-flow__minimap')).toBeVisible();
   await expect(
-    page.getByText('first route found by DFS, not necessarily the shortest.', {
-      exact: false,
-    }),
+    page.getByText(
+      'Strict DFS follows original link order and does not guarantee the shortest path.',
+      {
+        exact: false,
+      },
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Search again' }),
@@ -157,6 +161,39 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await page.getByRole('button', { name: 'Search again' }).click();
   await expect(page.getByLabel('Source article URL')).toHaveValue(
     'https://en.wikipedia.org/wiki/Source',
+  );
+});
+
+test('guided mode prioritizes a canonical destination and explains its ranking', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/Guided_source');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Destination');
+  await page.getByLabel('Traversal mode').selectOption('guided');
+  await expect(
+    page.getByText(/does not guarantee the shortest path/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Start search' }).click();
+
+  await expect(
+    page.getByRole('heading', { name: 'DFS exploration tree' }),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(
+    page.getByText('GUIDED DFS', { exact: false }).first(),
+  ).toBeVisible();
+  await expect(page.locator('.history ol')).toContainText(
+    'Visited Destination at depth 1',
+  );
+  await expect(page.locator('.option-list')).toContainText(
+    'Guided priority #1 · score 1000/1000 · canonical destination ID',
+  );
+  await expect(page.locator('.path-panel .helper').first()).toContainText(
+    'does not guarantee the shortest path',
   );
 });
 
