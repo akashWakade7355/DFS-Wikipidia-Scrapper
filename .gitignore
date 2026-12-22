@@ -1,6 +1,9 @@
 node_modules/
 dist/
 coverage/
+benchmark-results/
+*-benchmark.json
+*-benchmark.csv
 playwright-report/
 test-results/
 .env

@@ -9,8 +9,8 @@
 | Baselines | PRD.md v1.5; ARCHITECTURE.md v1.5; DESIGN.md v1.3; RULES.md v1.2 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
 | Current implementation progress | 30/30 core tasks and Modules 1–5 complete |
-| Current milestone | Module 5 complete; wait before main merge or deployment |
-| Start authorization | GRANTED — T01–T30 and post-release Modules 1–5; no authorization to merge to main or deploy |
+| Current milestone | Module 5 and final Git integration complete; wait before public deployment |
+| Start authorization | GRANTED — T01–T30, Modules 1–5 and final main integration; public deployment not authorized |
 
 ## 1. Purpose and execution policy
 
@@ -448,4 +448,4 @@ Owner authorization: validate the completed Strict and Guided DFS implementation
 
 The bounded hybrid sample found 5/8 routes with Guided and 0/8 with Strict; all Strict outcomes were incomplete except Python → Machine learning, which reached its 100-article limit. Kiwix-only resolved both pair inputs for 1/8 sample pairs; Guided found that Python → Machine learning route, while Strict reached the limit. In the paired cold hybrid aggregate, Guided reduced mean duration from 9.50 s to 6.72 s, Kiwix requests from 257 to 37 (85.6%), and Wikipedia API requests from 56 to 40 (28.6%), while scoring averaged 16.3 ms per run. The observed 5/8 result is a small current-Wikipedia sample and does not generalize. Three Guided hybrid pairs and seven Kiwix-only pairs remained incomplete; incomplete is not global unreachability. See PERFORMANCE.md for every pair and the source coverage caveats.
 
-The production readiness recommendation is **local-only**. Public deployment and merging to `main` still need explicit owner approval. Module 5 changes are uncommitted on `performance-optimization`; the branch tip remains the pushed Module 4 commit `2d9cbef`.
+The production readiness recommendation is **local-only**. The owner subsequently authorized final integration: Module 5 was committed and pushed, and `performance-optimization` was fast-forwarded into `main`. The feature branch remains preserved. Public deployment still needs separate owner approval.

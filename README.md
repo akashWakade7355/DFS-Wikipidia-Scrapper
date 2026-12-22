@@ -96,7 +96,7 @@ The production JavaScript bundle is 530.45 kB minified (165.86 kB gzip), above V
 - The eight-pair cold-cache comparison used both traversal modes, Kiwix-only and hybrid retrieval, 100-article budgets and an eight-API-request cap. Guided found 5/8 hybrid sample routes and Strict 0/8; the local-only archive resolved both inputs for 1/8 pairs. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for per-pair outcomes, canonical IDs, request counts and independently verified path evidence. These are bounded results from one current Wikipedia observation and one computer-focused ZIM.
 - The documented built-app command (`npm start`) was smoke-tested on loopback with both providers disabled; `/api/health` returned `ok` and the homepage returned HTTP 200. Live retrieval was not part of this production-start smoke test.
 - The bundle remains 536.49 kB minified (167.37 kB gzip). No chunking was applied because it would not reduce total JavaScript and no measured benefit justified added complexity. Two upstream Zod annotation notices remain. The app is ready for local use; public deployment is not verified or approved.
-- Module 4 is pushed to `performance-optimization` at `2d9cbef`. Module 5 changes are on that branch but uncommitted. No merge or deployment was made.
+- Module 4 is `2d9cbef`; Module 5 final integration is `fa944c3`. The verified feature branch was fast-forwarded into `main`, and both branches are preserved on origin. No public deployment was made.
 
 ## Quality checks
 
