@@ -223,6 +223,77 @@ describe('SQLite article cache', () => {
     kiwix.close();
   });
 
+  it('expires negative identity entries and keeps them source-isolated', () => {
+    const databasePath = temporaryDatabase();
+    let now = CACHE_NOW;
+    const defaults = {
+      databasePath,
+      now: () => now,
+      negativeIdentityTtlMs: 1_000,
+      freeBytes: () => 50 * 1024 ** 3,
+    };
+    const kiwix = new SqliteArticleCache({ ...defaults, source: 'kiwix' });
+    const live = new SqliteArticleCache({
+      ...defaults,
+      source: 'live-wikipedia',
+    });
+
+    kiwix.putMissingIdentity(articleUrl('Not in this snapshot'));
+    expect(kiwix.getMissingIdentity(articleUrl('Not in this snapshot'))).toBe(
+      true,
+    );
+    expect(live.getMissingIdentity(articleUrl('Not in this snapshot'))).toBe(
+      false,
+    );
+    now += 1_001;
+    expect(kiwix.getMissingIdentity(articleUrl('Not in this snapshot'))).toBe(
+      false,
+    );
+    expect(kiwix.getStats()).toMatchObject({
+      negativeIdentityHits: 1,
+      negativeIdentityWrites: 1,
+      expiredNegativeIdentities: 1,
+    });
+    kiwix.close();
+    live.close();
+  });
+
+  it('clears a negative identity when a positive identity is stored', () => {
+    const cache = new SqliteArticleCache({ databasePath: temporaryDatabase() });
+    cache.putMissingIdentity(articleUrl('Canonical Article'));
+    cache.putIdentity(identity());
+
+    expect(cache.getMissingIdentity(articleUrl('Canonical Article'))).toBe(
+      false,
+    );
+    expect(cache.getIdentity(articleUrl('Canonical Article'))?.pageId).toBe(
+      '123',
+    );
+    cache.close();
+  });
+
+  it('invalidates negative identities when the Kiwix snapshot changes', () => {
+    const databasePath = temporaryDatabase();
+    const firstSnapshot = new SqliteArticleCache({
+      databasePath,
+      source: 'kiwix:test-book',
+      sourceVersion: 'snapshot-one',
+    });
+    firstSnapshot.putMissingIdentity(articleUrl('Snapshot-only miss'));
+    firstSnapshot.close();
+
+    const updatedSnapshot = new SqliteArticleCache({
+      databasePath,
+      source: 'kiwix:test-book',
+      sourceVersion: 'snapshot-two',
+    });
+    expect(
+      updatedSnapshot.getMissingIdentity(articleUrl('Snapshot-only miss')),
+    ).toBe(false);
+    expect(updatedSnapshot.getStats().invalidations).toBe(1);
+    updatedSnapshot.close();
+  });
+
   it('does not cache partial observations and skips writes at the storage boundary', () => {
     const databasePath = temporaryDatabase();
     let freeBytes = MINIMUM_FREE_DISK_BYTES + 128 * 1024;

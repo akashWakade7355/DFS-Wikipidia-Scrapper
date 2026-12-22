@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.3 |
-| Status | M7 and Modules 1–3 complete; awaiting owner approval for Module 4 |
+| Version | 1.5 |
+| Status | M7 and Modules 1–3.1 complete; awaiting owner approval for Module 4 |
 | Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
 | Baselines | PRD.md v1.3; ARCHITECTURE.md v1.1; DESIGN.md v1.1; RULES.md v1.0 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 core tasks and Modules 1–3 complete |
-| Current milestone | Post-release Module 3 complete; stop before Module 4 |
-| Start authorization | GRANTED — T01–T30 and post-release Modules 1–3 separately owner-authorized |
+| Current implementation progress | 30/30 core tasks and Modules 1–3.1 complete |
+| Current milestone | Module 3.1 complete; stop before Module 4 |
+| Start authorization | GRANTED — T01–T30 and post-release Modules 1–3.1; Module 4 awaits owner approval |
 
 ## 1. Purpose and execution policy
 
@@ -319,6 +319,30 @@ The owner authorized production integration on `performance-optimization`. The s
 Measured retrieval: four of five representative titles were local (80% sample coverage). Direct Live cold averaged 2,898.466 ms/article and used 10 API requests; cold Kiwix averaged 157.067 ms/article and used zero API requests for the four local hits; warm SQLite averaged 2.519 ms/article and warm memory 0.320 ms/article, both at 100% cache-hit rate. The hybrid run avoided 8 of 10 API requests (80%). The five-title run took 24,254 ms total and its temporary SQLite database was 749,568 bytes before cleanup. Kiwix-only DFS found its recorded Ada Lovelace → Computer path after 37 visits at all three budgets, using zero Wikipedia requests; it also recorded one retrieval failure. Each traversal made 1,084 loopback Kiwix HTTP requests because candidate link identity checks are numerous. See PERFORMANCE.md for full tables and conditions.
 
 Validation: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (19 files / 133 tests), `npm run test:e2e` (6 tests), `npm run build` and `git diff --check` passed. The build retains existing Zod annotation notices and the Vite warning for a 534.06 kB minified chunk exceeding 500 kB. No commit or push was made; Module 4 was not started. Wait for owner approval.
+
+## Post-release Module 3.1 — retrieval pipeline optimization (complete, 2026-12-22)
+
+The owner approved this intermediate milestone on `performance-optimization` before Module 4. Module 3 is committed as `14c6765`; do not merge to `main`, push or start Guided DFS. Preserve the source-aware memory → SQLite → Kiwix → Live fallback hierarchy, exact link evidence/order, source/snapshot isolation, API safeguards, frontend design and strict DFS result semantics. Reuse the existing computer-focused ZIM and external database area; do not download data.
+
+### Root cause analysis
+
+- The preceding measured Kiwix-only Ada Lovelace → Computer run reported 1,084 local HTTP requests for 37 visits, only 48 examined links and 3,407 extracted options. This is a large request-to-traversal mismatch.
+- `runDepthFirstSearch.preResolveOptions` looked ahead by up to 50 unresolved links. In the hybrid provider, this was wasteful on both Kiwix- and Live-sourced frames because each batch entry first probed the local ZIM. Repeated 302/redirect hops added to the actual HTTP count but were needed for canonical identity.
+- Duplicate normalized candidates were queued independently, concurrent callers did not share an in-flight local request, and confirmed local 404s were not retained between provider instances. The existing positive memory and source-versioned SQLite caches could not answer a confirmed local miss.
+- No evidence supported skipping required redirect resolution or adding a custom transport. Direct MediaWiki batching remains useful and is preserved; only hybrid candidate lookahead is disabled.
+
+### Acceptance checklist
+
+- [x] Record matched before/after runs against the same installed ZIM for all four pairs. Kiwix-only budgets 100/500/1,000 include cold, SQLite-warm and memory-warm; bounded hybrid cold tests use a 20-request per-search API cap.
+- [x] Measure end-to-end duration, time to first traversal event, visits/sec, Kiwix/API requests, memory/SQLite hit rates, peak RSS, path length, outcomes, local source coverage and retrieval failures.
+- [x] Reduce local HTTP calls by at least 90% where speculative checks existed: aggregate Kiwix-only cold requests fell 91.4%; hybrid cold requests fell 94.1% across all four scenarios. The two local misses in Kiwix-only Film/Marvel and Mathematics/Algorithm still need two input identity checks each.
+- [x] Add tests for lazy hybrid and Kiwix resolution, normalized duplicate entries, in-flight deduplication, positive and expiring negative cache behavior, redirects/cancellation, source isolation and exact same-observation DFS replay.
+- [x] Verify Live provider batching remains, source/snapshot isolation, hyperlink evidence/order, all four pairs, and safe local-miss fallback. No Live scheduler limit or protection changed.
+- [x] Run format, lint, typecheck, all unit/integration tests, E2E, production build and diff checks. Update ARCHITECTURE, PERFORMANCE, TASKS and MEMORY with actual results and remaining limitations.
+
+The Kiwix-only cold suite fell from 14,534 to 1,244 local requests (91.4% fewer) and from 80.15 s to 39.04 s of summed scenario time (2.05× faster) with identical outcomes, visits, backtracking and exact found paths. Warm SQLite local requests fell 19 → 0 and summed search time 841 → 378 ms; warm memory local requests fell 19 → 0 and summed search time 739 → 346 ms. Across the four 100-page hybrid cold searches, local HTTP requests fell 4,231 → 250 (94.1% fewer); Wikipedia remained 20 requests per search at the unchanged benchmark cap. The hybrid search set achieved a 1.11× speedup (9.6% less elapsed time) by summed per-search duration. Full rows, cache rates, coverage and caveats are in PERFORMANCE.md.
+
+Final checks: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (19 files / 141 tests), `npm run test:e2e` (6 tests), `npm run build` and `git diff --check` passed. Build retains dependency annotation notices and the existing Vite bundle-size warning. Module 3.1 is complete on `performance-optimization`; it is uncommitted and unpushed. Stop here and wait for owner approval before Module 4.
 
 ## 11. Acceptance traceability
 

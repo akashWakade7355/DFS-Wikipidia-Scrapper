@@ -606,7 +606,13 @@ export async function runDepthFirstSearch(
         if (destinationId === null) {
           try {
             let resolution = frame.resolutions?.get(frame.nextOptionIndex - 1);
-            if (!resolution && provider.resolveArticles) {
+            if (
+              !resolution &&
+              provider.resolveArticles &&
+              provider.kind !== 'hybrid'
+            ) {
+              // Direct providers can batch cheaply. Hybrid batches would also
+              // probe every candidate in Kiwix before DFS reaches that option.
               await preResolveOptions(frame, frame.nextOptionIndex - 1);
               resolution = frame.resolutions?.get(frame.nextOptionIndex - 1);
             }

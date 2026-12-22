@@ -1,7 +1,7 @@
 # WikiPath performance analysis and source-aware retrieval
 
-**Date:** 2026-12-21
-**Scope:** Owner-authorized Modules 1–3 performance review and production source-aware Kiwix integration. Strict DFS, public provider selection, SSE flow and frontend layout remain unchanged.
+**Date:** 2026-12-22
+**Scope:** Owner-authorized Modules 1–3 review, production source-aware Kiwix integration and Module 3.1 retrieval optimization. Strict DFS semantics, public API contract, SSE flow and frontend layout remain unchanged.
 
 ## Current performance profile
 
@@ -168,3 +168,63 @@ The recorded first route was `Ada Lovelace → Ada Lovelace (microarchitecture) 
 Deterministic tests verify Kiwix-only retrieval with no Wikipedia requests, Live fallback for an archive miss, separate Kiwix/Live SQLite namespaces, Kiwix redirect evidence, cancellation without late fallback, bounded cache hits after provider restart, and identical cached/uncached DFS visit order, backtracking and exact path. End-to-end checks verify source labels in the existing interface. All Live benchmark requests used the configured scheduler, User-Agent, serial pacing, timeout, retry, request cap and response-size limit.
 
 Kiwix remains explicitly configured rather than enabled by default: the local server must be started against the configured ZIM, and the dataset covers only a subset of English Wikipedia. Local sources can produce different DFS routes because ZIM article observations can differ from current Live Wikipedia. The traversal sample also shows that Kiwix HTTP identity requests can substantially exceed unique article visits because DFS pre-resolves candidate links; HEAD requests avoid transferring full article bodies for those candidates. No route is shown as found unless the recorded traversal reaches it. Module 4 is not started, and no commit or push was made.
+
+## Module 3.1 — retrieval pipeline optimization
+
+**Verified:** 2026-12-22 on `performance-optimization`. Module 3 was committed first as `14c6765`. Module 3.1 changes are uncommitted and unpushed. No main-branch merge occurred. The existing 686,145,859-byte `wikipedia_en_computer_nopic_2026-12.zim` was reused; no additional dataset was downloaded. `.env` and the application's `graph.sqlite` were preserved. Temporary SQLite databases were created under `/private/tmp` and removed by the benchmark. Available disk space remained 50 GiB, above the 25 GiB requirement.
+
+### Root cause findings
+
+1. `runDepthFirstSearch.preResolveOptions` looked ahead by up to 50 unresolved options. Direct Live Wikipedia can batch this efficiently, but `KiwixGraphProvider.resolveArticles` performs a local HEAD lookup for every candidate before any Live fallback. The work included options that strict DFS never consumed. This happened on Kiwix-sourced frames and on Live-sourced frames handled by the hybrid provider.
+2. Same normalized identity keys were not coalesced before local work, concurrent same-title calls did not share an in-flight request, and confirmed local 404s were not cached across provider restarts. Repeated misses therefore caused avoidable local HTTP requests.
+3. Redirect hops were not redundant work: the Kiwix canonical title and redirect chain depend on following them. They remain bounded, observed and counted. No custom HTTP transport was justified. Kiwix-only failures for missing source/destination pairs still require two local identity requests.
+
+### Kiwix-only end-to-end comparison
+
+Cold runs used a fresh SQLite database for each pair/budget; SQLite-warm reopened that database with a new provider; memory-warm repeated in the same provider session. There were zero Wikipedia API requests in all Kiwix-only rows. Results below compare the previous Module 3 code with the optimized code on the same ZIM and settings.
+
+| Source → destination | Budget | Status / visits before → after | Search duration before → after (ms) | Kiwix HTTP requests before → after | Reduction | Path clicks after |
+|---|---:|---|---:|---:|---:|---:|
+| Ada Lovelace → Computer | 100 | found / 37 → found / 37 | 6,473.6 → 2,876.2 | 1,084 → 75 | 93.1% | 35 |
+| Ada Lovelace → Computer | 500 | found / 37 → found / 37 | 6,165.2 → 2,748.8 | 1,084 → 75 | 93.1% | 35 |
+| Ada Lovelace → Computer | 1,000 | found / 37 → found / 37 | 6,178.9 → 2,718.8 | 1,084 → 75 | 93.1% | 35 |
+| Computer → Artificial intelligence | 100 | limit reached / 100 → limit reached / 100 | 13,858.8 → 6,073.3 | 2,840 → 209 | 92.6% | — |
+| Computer → Artificial intelligence | 500 | found / 191 → found / 191 | 23,703.2 → 12,256.4 | 4,215 → 399 | 90.5% | 186 |
+| Computer → Artificial intelligence | 1,000 | found / 191 → found / 191 | 23,753.3 → 12,335.6 | 4,215 → 399 | 90.5% | 186 |
+| Film → Marvel Comics | 100 | incomplete / 0 → incomplete / 0 | 2.1 → 7.1 | 2 → 2 | 0% | — |
+| Film → Marvel Comics | 500 | incomplete / 0 → incomplete / 0 | 1.3 → 2.3 | 2 → 2 | 0% | — |
+| Film → Marvel Comics | 1,000 | incomplete / 0 → incomplete / 0 | 1.2 → 2.1 | 2 → 2 | 0% | — |
+| Mathematics → Algorithm | 100 | incomplete / 0 → incomplete / 0 | 6.2 → 7.2 | 2 → 2 | 0% | — |
+| Mathematics → Algorithm | 500 | incomplete / 0 → incomplete / 0 | 4.9 → 6.0 | 2 → 2 | 0% | — |
+| Mathematics → Algorithm | 1,000 | incomplete / 0 → incomplete / 0 | 4.9 → 5.7 | 2 → 2 | 0% | — |
+
+Across the 12 cold searches, Kiwix HTTP requests fell **14,534 → 1,244 (91.4% fewer)** and summed search duration fell **80.15 s → 39.04 s (2.05× faster)**. The 36-search benchmark suite (all three cache stages) took **82.15 s → 40.18 s (51.1% less total execution time)**. The Ada and Computer → Artificial intelligence cold paths, visit sequences, normal backtracks, failed branch returns and outcomes were identical before and after. Found routes stayed at 35 and 186 clicks respectively. The two pairs outside this ZIM's coverage still stop before traversal; there is no claimed route.
+
+| Cache condition (12 searches each) | Mean search time before → after | Summed time before → after | Kiwix requests before → after | Memory hit rate before → after | SQLite hit rate before → after |
+|---|---:|---:|---:|---:|---:|
+| Cold cache | 6,679.5 → 3,253.3 ms | 80.15 → 39.04 s | 14,534 → 1,244 | 28.6% → 12.4% | 6.2% → 0% |
+| Warm SQLite (provider restarted) | 70.1 → 31.5 ms | 841.3 → 378.1 ms | 19 → 0 | 43.2% → 25.8% | 99.7% → 96.9% |
+| Warm memory (same provider) | 61.6 → 28.8 ms | 738.7 → 345.5 ms | 19 → 0 | 56.1% → 63.0% | 99.6% → 93.8% |
+
+Cache rate is hits divided by hits plus misses for identity, observation and negative-identity lookups. A memory miss is a first-tier lookup that continues to SQLite; SQLite hit rate is conditional on a lookup reaching SQLite. Lower cold hit rates reflect eliminating many speculative/repeated checks, not a performance regression. The optimized disposable SQLite files ranged from **65,536 bytes to 11,341,824 bytes**; all remained well under the configured cache budget.
+
+### Bounded hybrid comparison
+
+Each pair used budget 100 and a benchmark API cap of 20 requests. The cap is lower than the configured validated maximum; scheduler pacing, serialization, timeout, retries, cancellation and all other API safeguards remained active. Every run reached its 20-request cap and ended `incomplete`, so none of these searches claims a destination path.
+
+| Pair | Visits before → after | Cold duration before → after (ms) | First traversal event before → after (ms) | Kiwix requests before → after | Wikipedia API requests before → after | Optimized visited source mix | Failures / outcome |
+|---|---:|---:|---:|---:|---:|---|---|
+| Ada Lovelace → Computer | 18 → 18 | 27,906.7 → 27,590.5 | 38.0 → 38.6 | 690 → 30 (95.7% fewer) | 20 → 20 | Kiwix 9, Live 9 | 1 / incomplete |
+| Computer → Artificial intelligence | 97 → 97 | 35,646.1 → 27,186.5 | 42.7 → 45.1 | 2,772 → 196 (92.9% fewer) | 20 → 20 | Kiwix 89, Live 8 | 1 / incomplete |
+| Film → Marvel Comics | 10 → 10 | 22,923.7 → 22,944.8 | 420.6 → 359.9 | 376 → 12 (96.8% fewer) | 20 → 20 | Live 10 | 1 / incomplete |
+| Mathematics → Algorithm | 10 → 10 | 25,876.5 → 23,856.3 | 340.7 → 361.2 | 393 → 12 (96.9% fewer) | 20 → 20 | Live 9 | 1 / incomplete |
+
+Across these four cold hybrid runs, local HTTP requests fell **4,231 → 250 (94.1% fewer)**; Wikipedia API requests remained **80 → 80**, with every run at the same 20-request cap. Summed per-search duration fell **112.35 s → 101.58 s (1.11× speedup; 9.6% less elapsed time)**. The hybrid sample reached its external request cap, so the unchanged API count is expected and is not presented as an API reduction. The one-visit Mathematics difference is an external Live Wikipedia observation difference across benchmark dates; Live HTML is mutable. The fixed ZIM path comparisons are deterministic and matched exactly.
+
+### Memory and remaining limits
+
+The optimized benchmark recorded peak RSS from **701.1 to 729.6 MiB** across its 36 Kiwix-only scenarios, versus **584.2 to 679.3 MiB** in the earlier baseline process. Each benchmark ran all 36 cases inside one Node process, so later rows inherit retained V8 heap from earlier runs; the recorded peak is whole-process RSS, not per-search heap. The 2 MiB identity/8 MiB observation in-memory bounds are unchanged, the added negative map is capped at 2,048 entries, and SQLite retains its existing size/free-space rules. The higher observed process RSS is not hidden; isolated heap profiling is still needed before claiming memory reduction or equivalence.
+
+Dataset coverage is partial: the Kiwix-only pair runs found Ada Lovelace → Computer and Computer → Artificial intelligence in the snapshot; Film/Marvel Comics and Mathematics/Algorithm did not resolve both inputs locally. Hybrid runs used Live observations where Kiwix was missing. The ZIM has no per-article revision IDs and its link graph may differ from current Wikipedia, so the recorded local route is snapshot-specific. The full DFS result remains in memory during each run and the per-search durations are provider/DFS measurements, not browser-rendering latency.
+
+Regression and final checks: the new lazy hybrid, duplicate normalized-key, in-flight request, negative TTL/source and snapshot invalidation, accurate HTTP error accounting, and exact DFS replay tests pass. `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**19 files / 141 tests**), `npm run test:e2e` (**6 tests**), `npm run build`, and `git diff --check` pass. Build still reports dependency annotation notices and the existing 534.06 kB minified chunk warning. The first sandboxed unit run failed because test-only localhost binding returned `EPERM`; the same suite passed with localhost socket permission. No request protections were loosened. Module 4 has not started; wait for owner approval.

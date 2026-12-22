@@ -25,6 +25,7 @@ export const ARTICLE_EXTRACTION_SCHEMA_VERSION = 1;
 export const WIKIPEDIA_DATA_SOURCE_VERSION = 'mediawiki-action-parse-v1';
 export const DEFAULT_ARTICLE_CACHE_MAX_BYTES = 1024 * 1024 * 1024;
 export const DEFAULT_ARTICLE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_NEGATIVE_IDENTITY_CACHE_TTL_MS = 15 * 60 * 1000;
 export const MINIMUM_FREE_DISK_BYTES = 25 * 1024 * 1024 * 1024;
 
 export interface PersistentArticleCache {
@@ -32,6 +33,8 @@ export interface PersistentArticleCache {
   readonly sourceVersion?: string;
   getIdentity(reference: string): ArticleIdentity | undefined;
   putIdentity(identity: ArticleIdentity, resolvedAt?: string): void;
+  getMissingIdentity(reference: string): boolean;
+  putMissingIdentity(reference: string): void;
   getObservation(pageId: string): GraphObservation | undefined;
   putObservation(article: ArticleIdentity, observation: GraphObservation): void;
   recordFailure(): void;
@@ -57,6 +60,10 @@ export interface ArticleCacheStats {
   invalidations: number;
   skippedWrites: number;
   failures: number;
+  negativeIdentityHits: number;
+  negativeIdentityMisses: number;
+  negativeIdentityWrites: number;
+  expiredNegativeIdentities: number;
 }
 
 export interface SqliteArticleCacheOptions {
@@ -67,6 +74,7 @@ export interface SqliteArticleCacheOptions {
   sourceVersion?: string;
   schemaVersion?: number;
   extractionSchemaVersion?: number;
+  negativeIdentityTtlMs?: number;
   now?: () => number;
   freeBytes?: () => number;
 }
@@ -81,6 +89,10 @@ interface CacheCounters {
   invalidations: number;
   skippedWrites: number;
   failures: number;
+  negativeIdentityHits: number;
+  negativeIdentityMisses: number;
+  negativeIdentityWrites: number;
+  expiredNegativeIdentities: number;
 }
 
 interface MetadataRow {
@@ -154,6 +166,7 @@ export class SqliteArticleCache implements PersistentArticleCache {
   readonly source: string;
   readonly maxBytes: number;
   private readonly ttlMs: number;
+  private readonly negativeIdentityTtlMs: number;
   readonly sourceVersion: string;
   private readonly schemaVersion: number;
   private readonly extractionSchemaVersion: number;
@@ -171,6 +184,10 @@ export class SqliteArticleCache implements PersistentArticleCache {
     invalidations: 0,
     skippedWrites: 0,
     failures: 0,
+    negativeIdentityHits: 0,
+    negativeIdentityMisses: 0,
+    negativeIdentityWrites: 0,
+    expiredNegativeIdentities: 0,
   };
 
   constructor(options: SqliteArticleCacheOptions = {}) {
@@ -178,6 +195,8 @@ export class SqliteArticleCache implements PersistentArticleCache {
     this.source = options.source ?? LIVE_WIKIPEDIA_CACHE_SOURCE;
     this.maxBytes = options.maxBytes ?? DEFAULT_ARTICLE_CACHE_MAX_BYTES;
     this.ttlMs = options.ttlMs ?? DEFAULT_ARTICLE_CACHE_TTL_MS;
+    this.negativeIdentityTtlMs =
+      options.negativeIdentityTtlMs ?? DEFAULT_NEGATIVE_IDENTITY_CACHE_TTL_MS;
     this.sourceVersion = options.sourceVersion ?? WIKIPEDIA_DATA_SOURCE_VERSION;
     this.schemaVersion = options.schemaVersion ?? ARTICLE_CACHE_SCHEMA_VERSION;
     this.extractionSchemaVersion =
@@ -190,6 +209,15 @@ export class SqliteArticleCache implements PersistentArticleCache {
     }
     if (!Number.isSafeInteger(this.ttlMs) || this.ttlMs <= 0) {
       throw new Error('SQLite article cache ttlMs must be a positive integer');
+    }
+    if (
+      !Number.isSafeInteger(this.negativeIdentityTtlMs) ||
+      this.negativeIdentityTtlMs <= 0 ||
+      this.negativeIdentityTtlMs > 24 * 60 * 60 * 1000
+    ) {
+      throw new Error(
+        'SQLite negative identity cache TTL must be between 1 ms and 24 hours',
+      );
     }
     if (!this.source || !this.sourceVersion) {
       throw new Error('SQLite article cache source metadata cannot be empty');
@@ -345,9 +373,62 @@ export class SqliteArticleCache implements PersistentArticleCache {
           JSON.stringify(alias.chain),
           cachedAt,
         );
+        this.database
+          .prepare(
+            'DELETE FROM missing_references WHERE source = ? AND alias_key = ?',
+          )
+          .run(this.source, key);
       }
     });
     this.counters.writes += 1;
+  }
+
+  getMissingIdentity(reference: string): boolean {
+    this.ensureOpen();
+    const requestedTitle =
+      parseEnglishWikipediaArticleUrl(reference).requestedTitle;
+    const key = aliasKey(requestedTitle);
+    const row = this.database
+      .prepare(
+        'SELECT expires_at FROM missing_references WHERE source = ? AND alias_key = ?',
+      )
+      .get(this.source, key) as { expires_at: string } | undefined;
+    if (!row) {
+      this.counters.negativeIdentityMisses += 1;
+      return false;
+    }
+    const expiresAt = Date.parse(row.expires_at);
+    if (!Number.isFinite(expiresAt) || expiresAt <= this.now()) {
+      this.database
+        .prepare(
+          'DELETE FROM missing_references WHERE source = ? AND alias_key = ?',
+        )
+        .run(this.source, key);
+      this.counters.expiredNegativeIdentities += 1;
+      this.counters.negativeIdentityMisses += 1;
+      return false;
+    }
+    this.counters.negativeIdentityHits += 1;
+    return true;
+  }
+
+  putMissingIdentity(reference: string): void {
+    this.ensureOpen();
+    const requestedTitle =
+      parseEnglishWikipediaArticleUrl(reference).requestedTitle;
+    const key = aliasKey(requestedTitle);
+    if (!this.canWrite(256)) return;
+    const expiresAt = new Date(
+      this.now() + this.negativeIdentityTtlMs,
+    ).toISOString();
+    this.database
+      .prepare(
+        `INSERT INTO missing_references (source, alias_key, expires_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(source, alias_key) DO UPDATE SET expires_at = excluded.expires_at`,
+      )
+      .run(this.source, key, expiresAt);
+    this.counters.negativeIdentityWrites += 1;
   }
 
   getObservation(pageId: string): GraphObservation | undefined {
@@ -611,6 +692,13 @@ export class SqliteArticleCache implements PersistentArticleCache {
         PRIMARY KEY (source, alias_key),
         FOREIGN KEY (source, page_id) REFERENCES articles(source, page_id) ON DELETE CASCADE
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS missing_references (
+        source TEXT NOT NULL,
+        alias_key TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        PRIMARY KEY (source, alias_key),
+        FOREIGN KEY (source) REFERENCES cache_metadata(source) ON DELETE CASCADE
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS idx_article_links_target
         ON article_links(source, target_page_id);
       CREATE INDEX IF NOT EXISTS idx_redirects_page
@@ -695,6 +783,9 @@ export class SqliteArticleCache implements PersistentArticleCache {
   }
 
   private deleteSourceData(): void {
+    this.database
+      .prepare('DELETE FROM missing_references WHERE source = ?')
+      .run(this.source);
     this.database
       .prepare('DELETE FROM articles WHERE source = ?')
       .run(this.source);

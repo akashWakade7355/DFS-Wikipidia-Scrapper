@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SearchInputSchema } from '@wikipath/shared';
 import { runDepthFirstSearch } from '../src/algorithms/dfs.js';
+import type { GraphProvider } from '../src/providers/graph-provider.js';
 import { KiwixGraphProvider } from '../src/providers/kiwix-graph-provider.js';
 import { KiwixPrototypeProvider } from '../src/providers/kiwix-prototype-provider.js';
 import { MediaWikiProvider } from '../src/providers/mediawiki-provider.js';
@@ -123,6 +124,203 @@ describe('source-aware Kiwix graph provider', () => {
     expect(result.profile.kiwixRequests).toBeGreaterThan(0);
   });
 
+  it('resolves Kiwix candidates lazily in the original DFS order', async () => {
+    const sourceHtml = pageHtml(
+      'Source',
+      `<a href="/content/${bookName}/Destination">First and final branch</a>
+       <a href="/content/${bookName}/Never_checked">Later option</a>`,
+    );
+    const local = localFetcher({
+      Source: sourceHtml,
+      Destination: pageHtml('Destination'),
+    });
+    const result = await runDepthFirstSearch(
+      makeProvider(local),
+      SearchInputSchema.parse({
+        sourceUrl: reference('Source'),
+        targetUrl: reference('Destination'),
+        maxArticles: 2,
+      }),
+    );
+
+    expect(result.status).toBe('found');
+    expect(result.visitSequence).toHaveLength(2);
+    expect(
+      local.mock.calls.map(([input]) =>
+        decodeURIComponent(
+          new URL(String(input)).pathname.split('/').at(-1) ?? '',
+        ),
+      ),
+    ).not.toContain('Never_checked');
+    expect(result.path?.steps.map((step) => step.observedLabel)).toEqual([
+      'First and final branch',
+    ]);
+  });
+
+  it('keeps hybrid candidate resolution lazy for Live-sourced frames too', async () => {
+    const sourceIdentity = {
+      pageId: '101',
+      title: 'Source',
+      canonicalUrl: reference('Source'),
+      namespace: 0 as const,
+      requestedReference: reference('Source'),
+      redirectChain: [],
+      dataSource: 'live-wikipedia' as const,
+      snapshotVersion: null,
+    };
+    const targetIdentity = {
+      ...sourceIdentity,
+      pageId: '102',
+      title: 'Destination',
+      canonicalUrl: reference('Destination'),
+      requestedReference: reference('Destination'),
+    };
+    const batchResolution = vi.fn(async (references: string[]) => ({
+      value: references.map((value) => ({
+        identity:
+          value === reference('Source') ? sourceIdentity : targetIdentity,
+      })),
+      networkRequests: 0,
+      cacheHits: 0,
+    }));
+    const provider: GraphProvider = {
+      kind: 'hybrid',
+      resolveArticle: async () => ({
+        value: targetIdentity,
+        networkRequests: 0,
+        cacheHits: 0,
+      }),
+      resolveArticles: batchResolution,
+      getOutgoingOptions: async (article) => ({
+        value: {
+          providerKind: 'live',
+          options: [
+            {
+              optionId: `${article.pageId}:0`,
+              sourceId: article.pageId,
+              orderIndex: 0,
+              originalHref: '/wiki/Destination',
+              safeClickUrl: reference('Destination'),
+              observedLabel: 'Destination',
+              context: null,
+              targetReference: reference('Destination'),
+              targetPageId: null,
+              redirectChain: [],
+              status: 'pending',
+            },
+            {
+              optionId: `${article.pageId}:1`,
+              sourceId: article.pageId,
+              orderIndex: 1,
+              originalHref: '/wiki/Never_checked',
+              safeClickUrl: reference('Never_checked'),
+              observedLabel: 'Later option',
+              context: null,
+              targetReference: reference('Never_checked'),
+              targetPageId: null,
+              redirectChain: [],
+              status: 'pending',
+            },
+          ],
+          extractionState: 'complete',
+          outgoingOptionCount: 2,
+          revisionId: 'rev-1',
+          retrievedAt: new Date().toISOString(),
+          dataSource: 'live-wikipedia',
+          snapshotVersion: null,
+        },
+        networkRequests: 0,
+        cacheHits: 0,
+      }),
+    };
+    const result = await runDepthFirstSearch(
+      provider,
+      SearchInputSchema.parse({
+        sourceUrl: reference('Source'),
+        targetUrl: reference('Destination'),
+        maxArticles: 2,
+      }),
+    );
+
+    expect(result.status).toBe('found');
+    expect(result.path?.steps[0]?.observedLabel).toBe('Destination');
+    expect(batchResolution).toHaveBeenCalledTimes(1);
+    expect(batchResolution).toHaveBeenCalledWith(
+      [reference('Source'), reference('Destination')],
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('deduplicates normalized local identity checks within resolution batches', async () => {
+    const local = localFetcher();
+    const provider = makeProvider(local);
+    const results = await provider.resolveArticles([
+      reference('Missing candidate'),
+      reference('Missing_candidate'),
+    ]);
+
+    expect(results.value).toHaveLength(2);
+    expect(results.value.every((result) => result.identity === null)).toBe(
+      true,
+    );
+    expect(local).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares an in-flight local identity request and counts it once', async () => {
+    const local = localFetcher();
+    const provider = makeProvider(local);
+    const [first, second] = await Promise.all([
+      provider.resolveArticle(reference('Source')),
+      provider.resolveArticle(reference('Source')),
+    ]);
+
+    expect(first.value.pageId).toBe(second.value.pageId);
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(
+      (first.profile?.kiwixRequests ?? 0) +
+        (second.profile?.kiwixRequests ?? 0),
+    ).toBe(1);
+  });
+
+  it('persists only confirmed local misses and reuses them after restart', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'wikipath-kiwix-missing-'));
+    temporaryDirectories.push(directory);
+    const cacheOptions = {
+      databasePath: join(directory, 'articles.sqlite'),
+      source: `kiwix:${bookName}`,
+      sourceVersion: snapshotVersion,
+      maxBytes: 2 * 1024 * 1024,
+      freeBytes: () => 50 * 1024 ** 3,
+    };
+    const firstCache = new SqliteArticleCache(cacheOptions);
+    const firstLocal = localFetcher();
+    const first = makeProvider(firstLocal, vi.fn<typeof fetch>(), {
+      cache: firstCache,
+    });
+    await expect(
+      first.resolveArticle(reference('Absent locally')),
+    ).rejects.toThrow();
+    expect(firstLocal).toHaveBeenCalledTimes(1);
+    expect(firstCache.getStats().negativeIdentityWrites).toBe(1);
+    firstCache.close();
+
+    const secondCache = new SqliteArticleCache(cacheOptions);
+    const secondLocal = vi.fn<typeof fetch>(() => {
+      throw new Error(
+        'persisted local miss should avoid another Kiwix request',
+      );
+    });
+    const second = makeProvider(secondLocal, vi.fn<typeof fetch>(), {
+      cache: secondCache,
+    });
+    await expect(
+      second.resolveArticle(reference('Absent locally')),
+    ).rejects.toThrow();
+    expect(secondLocal).not.toHaveBeenCalled();
+    expect(secondCache.getStats().negativeIdentityHits).toBe(1);
+    secondCache.close();
+  });
+
   it('falls back to the protected Live provider when a page is missing locally', async () => {
     const liveRequests: string[] = [];
     const liveFetcher = vi.fn<typeof fetch>(async (input) => {
@@ -223,6 +421,7 @@ describe('source-aware Kiwix graph provider', () => {
     expect(observation.value.dataSource).toBe('live-wikipedia');
     expect(observation.value.options[0]?.observedLabel).toBe('Computer');
     expect(liveFetcher).toHaveBeenCalledTimes(2);
+    expect(observation.profile?.kiwixRequests).toBe(1);
   });
 
   it('reuses source-versioned SQLite observations after provider restart', async () => {

@@ -27,6 +27,19 @@ interface Usage {
   profile: SearchProfile;
 }
 
+interface LocalIdentityResult {
+  identity?: KiwixPrototypeIdentity;
+  error?: unknown;
+  httpRequests: number;
+}
+
+interface LocalIdentityFlight {
+  signal: AbortSignal | undefined;
+  promise: Promise<LocalIdentityResult>;
+}
+
+const NEGATIVE_IDENTITY_CACHE_TTL_MS = 15 * 60 * 1000;
+
 function newUsage(): Usage {
   return {
     networkRequests: 0,
@@ -162,6 +175,11 @@ export class KiwixGraphProvider implements GraphProvider {
     32,
     8_000_000,
   );
+  private readonly missingIdentities = new Map<string, number>();
+  private readonly localIdentityInflight = new Map<
+    string,
+    LocalIdentityFlight
+  >();
 
   constructor(options: KiwixGraphProviderOptions) {
     this.local = options.local;
@@ -291,72 +309,186 @@ export class KiwixGraphProvider implements GraphProvider {
     const liveFallback: typeof pending = [];
     for (const item of [...localCandidates, ...liveCacheMisses]) {
       throwIfAborted(signal);
+      const remembered = this.identities.get(item.key);
+      if (remembered) {
+        usage.cacheHits += 1;
+        usage.profile.identityCacheHits += 1;
+        if (remembered.dataSource === 'kiwix') {
+          usage.profile.kiwixCacheHits += 1;
+        }
+        results[item.index] = {
+          identity: { ...remembered, requestedReference: item.reference },
+        };
+        continue;
+      }
+      if (this.readMissingIdentity(item.reference, item.key)) {
+        usage.cacheHits += 1;
+        usage.profile.identityCacheHits += 1;
+        usage.profile.kiwixCacheHits += 1;
+        liveFallback.push(item);
+        continue;
+      }
       const startedAt = performance.now();
-      const requestStart = this.local.httpRequestsMade;
-      try {
-        const article = await this.local.resolveArticle(item.reference, signal);
+      const localResult = await this.resolveLocalIdentity(
+        item.reference,
+        item.key,
+        signal,
+      );
+      throwIfAborted(signal);
+      usage.profile.kiwixRequests += localResult.httpRequests;
+      usage.profile.kiwixMs += performance.now() - startedAt;
+      if (localResult.identity) {
+        const article = localResult.identity;
         const identity = this.identityFromLocal(article, item.reference);
         this.rememberIdentity(identity);
         this.writeKiwixIdentity(identity);
-        usage.profile.kiwixRequests +=
-          this.local.httpRequestsMade - requestStart;
-        usage.profile.kiwixMs += performance.now() - startedAt;
         results[item.index] = { identity };
-      } catch (error) {
-        usage.profile.kiwixRequests +=
-          this.local.httpRequestsMade - requestStart;
-        usage.profile.kiwixMs += performance.now() - startedAt;
+      } else {
+        const error = localResult.error;
         if (
           error instanceof KiwixPrototypeError &&
           error.code === 'cancelled'
         ) {
           throw translatedKiwixError(error);
         }
+        if (
+          error instanceof KiwixPrototypeError &&
+          error.code === 'missing_article'
+        ) {
+          this.rememberMissingIdentity(item.reference, item.key);
+        }
         liveFallback.push(item);
       }
     }
 
-    if (liveFallback.length > 0 && this.liveEnabled) {
+    const fallbackGroups = new Map<string, typeof pending>();
+    for (const item of liveFallback) {
+      const group = fallbackGroups.get(item.key) ?? [];
+      group.push(item);
+      fallbackGroups.set(item.key, group);
+    }
+    const uniqueLiveFallback = [...fallbackGroups.values()].map(
+      (group) => group[0]!,
+    );
+
+    if (uniqueLiveFallback.length > 0 && this.liveEnabled) {
       let live: ProviderResult<ProviderArticleResolution[]>;
       try {
         live = await this.live.resolveArticles(
-          liveFallback.map((item) => item.reference),
+          uniqueLiveFallback.map((item) => item.reference),
           signal,
         );
       } catch (error) {
         throw this.withAccumulatedUsage(error, usage);
       }
       addUsage(usage, live);
-      for (let index = 0; index < liveFallback.length; index += 1) {
-        const item = liveFallback[index]!;
+      for (let index = 0; index < uniqueLiveFallback.length; index += 1) {
+        const item = uniqueLiveFallback[index]!;
         const result = live.value[index]!;
-        if (result.identity) {
-          const identity = sourcedIdentity(
-            result.identity,
-            'live-wikipedia',
-            null,
-          );
-          this.rememberIdentity(identity);
-          results[item.index] = {
-            identity: { ...identity, requestedReference: item.reference },
-          };
-        } else {
-          results[item.index] = result;
+        for (const member of fallbackGroups.get(item.key) ?? [item]) {
+          if (result.identity) {
+            const identity = sourcedIdentity(
+              result.identity,
+              'live-wikipedia',
+              null,
+            );
+            this.rememberIdentity(identity);
+            results[member.index] = {
+              identity: { ...identity, requestedReference: member.reference },
+            };
+          } else {
+            results[member.index] = result;
+          }
         }
       }
     } else {
-      for (const item of liveFallback) {
-        results[item.index] = {
-          identity: null,
-          error: {
-            code: 'temporary_failure',
-            message:
-              'The article is not available in the local Kiwix archive and Live Wikipedia is disabled',
-          },
-        };
+      for (const group of fallbackGroups.values()) {
+        for (const item of group) {
+          results[item.index] = {
+            identity: null,
+            error: {
+              code: 'temporary_failure',
+              message:
+                'The article is not available in the local Kiwix archive and Live Wikipedia is disabled',
+            },
+          };
+        }
       }
     }
     return { value: results, ...usage };
+  }
+
+  private resolveLocalIdentity(
+    reference: string,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<LocalIdentityResult> {
+    const existing = this.localIdentityInflight.get(key);
+    if (existing && existing.signal === signal) {
+      return existing.promise.then((result) => ({
+        ...result,
+        httpRequests: 0,
+      }));
+    }
+    const flight: LocalIdentityFlight = {
+      signal,
+      promise: this.local
+        .resolveArticle(reference, signal)
+        .then((identity) => ({ identity, httpRequests: identity.httpRequests }))
+        .catch((error: unknown) => ({
+          error,
+          httpRequests:
+            error instanceof KiwixPrototypeError ? error.httpRequests : 0,
+        }))
+        .finally(() => {
+          if (this.localIdentityInflight.get(key) === flight) {
+            this.localIdentityInflight.delete(key);
+          }
+        }),
+    };
+    this.localIdentityInflight.set(key, flight);
+    return flight.promise;
+  }
+
+  private readMissingIdentity(reference: string, key: string): boolean {
+    const expiresAt = this.missingIdentities.get(key);
+    if (expiresAt !== undefined) {
+      if (expiresAt > Date.now()) return true;
+      this.missingIdentities.delete(key);
+    }
+    if (!this.persistentCache) return false;
+    try {
+      if (!this.persistentCache.getMissingIdentity(reference)) return false;
+      this.rememberMissingIdentity(reference, key, false);
+      return true;
+    } catch {
+      this.persistentCache.recordFailure();
+      return false;
+    }
+  }
+
+  private rememberMissingIdentity(
+    reference: string,
+    key: string,
+    persist = true,
+  ): void {
+    this.missingIdentities.delete(key);
+    this.missingIdentities.set(
+      key,
+      Date.now() + NEGATIVE_IDENTITY_CACHE_TTL_MS,
+    );
+    while (this.missingIdentities.size > 2_048) {
+      const oldest = this.missingIdentities.keys().next().value as
+        string | undefined;
+      if (!oldest) break;
+      this.missingIdentities.delete(oldest);
+    }
+    if (!persist || !this.persistentCache) return;
+    try {
+      this.persistentCache.putMissingIdentity(reference);
+    } catch {
+      this.persistentCache.recordFailure();
+    }
   }
 
   async getOutgoingOptions(
@@ -415,7 +547,6 @@ export class KiwixGraphProvider implements GraphProvider {
     }
 
     const startedAt = performance.now();
-    const requestStart = this.local.httpRequestsMade;
     try {
       const local = await this.local.getArticle(article.canonicalUrl, signal);
       const resolvedIdentity = this.identityFromLocal(
@@ -426,6 +557,7 @@ export class KiwixGraphProvider implements GraphProvider {
         throw new KiwixPrototypeError(
           'invalid_data',
           'The local Kiwix page no longer matches its recorded snapshot identity',
+          local.httpRequests,
         );
       }
       const observation = this.localObservation(article.pageId, local);
@@ -433,16 +565,19 @@ export class KiwixGraphProvider implements GraphProvider {
         throw new KiwixPrototypeError(
           'invalid_data',
           'Kiwix link extraction was incomplete; trying Live Wikipedia',
+          local.httpRequests,
         );
       }
       this.rememberObservation(article, local);
       const cached = this.observations.get(article.pageId)!;
       this.writeKiwixObservation(article, cached);
-      usage.profile.kiwixRequests += this.local.httpRequestsMade - requestStart;
+      usage.profile.kiwixRequests += local.httpRequests;
       usage.profile.kiwixMs += performance.now() - startedAt;
       return { value: cached, ...usage };
     } catch (error) {
-      usage.profile.kiwixRequests += this.local.httpRequestsMade - requestStart;
+      if (error instanceof KiwixPrototypeError) {
+        usage.profile.kiwixRequests += error.httpRequests;
+      }
       usage.profile.kiwixMs += performance.now() - startedAt;
       if (error instanceof KiwixPrototypeError && error.code === 'cancelled') {
         throw translatedKiwixError(error);

@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.3 (owner-authorized production Kiwix integration)
+**Version:** 1.4 (owner-authorized retrieval optimization)
 **Scope:** Entire WikiPath repository.
-**Current phase:** Post-release Module 3 is complete; wait for owner approval before Module 4.
+**Current phase:** Module 3.1 retrieval pipeline optimization is complete; wait for owner approval before Module 4.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–3 are complete. Module 3 reused the existing local computer-focused ZIM, Kiwix prototype, ordered extraction and bounded SQLite article cache. Kiwix/live cache rows remain source-separated and DFS/API safeguards are preserved. Preserve the existing `.env`. The owner requested a stop after Module 3; do not begin Module 4, commit or push without further authorization.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–3.1 are complete. Module 3 was committed as `14c6765`; Module 3.1 changes remain uncommitted on `performance-optimization`. Nothing was pushed or merged. Preserve the existing ZIM and `.env`; wait for owner approval before Module 4.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–3. Module 3 acceptance and checks are recorded in TASKS.md and MEMORY.md. Wait for the owner's approval before Module 4. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–3.1. Module 3.1 evidence is recorded in TASKS.md, PERFORMANCE.md and MEMORY.md. Wait for the owner's approval before Module 4. This file does not independently authorize work beyond the owner's current instructions.

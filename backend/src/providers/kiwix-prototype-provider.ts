@@ -21,6 +21,7 @@ export class KiwixPrototypeError extends Error {
   constructor(
     readonly code: KiwixPrototypeErrorCode,
     message: string,
+    public httpRequests = 0,
   ) {
     super(message);
     this.name = 'KiwixPrototypeError';
@@ -278,6 +279,7 @@ export class KiwixPrototypeProvider {
       throw new KiwixPrototypeError(
         'invalid_data',
         'Kiwix article did not contain an observed canonical heading',
+        retrieved.httpRequests,
       );
     }
     const finalContentPath = retrieved.finalUrl.pathname.slice(
@@ -363,6 +365,7 @@ export class KiwixPrototypeProvider {
       throw new KiwixPrototypeError(
         'invalid_data',
         'Kiwix did not return a canonical article location',
+        retrieved.httpRequests,
       );
     }
     const redirectTitles = [
@@ -506,7 +509,10 @@ export class KiwixPrototypeProvider {
         'Kiwix redirect handling did not produce an article',
       );
     } catch (error) {
-      if (error instanceof KiwixPrototypeError) throw error;
+      if (error instanceof KiwixPrototypeError) {
+        error.httpRequests = httpRequests;
+        throw error;
+      }
       this.throwAbortError(externalSignal);
       if (controller.signal.aborted) this.throwAbortError(undefined, true);
       throw new KiwixPrototypeError(

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Document | ARCHITECTURE.md |
-| Version | 1.1 |
-| Status | Owner-authorized Modules 1–3; production Kiwix integration complete |
+| Version | 1.3 |
+| Status | Module 3.1 retrieval optimization complete; awaiting owner approval for Module 4 |
 | Requirements baseline | PRD.md v1.3 |
 | Scope | P0 MVP, source-to-destination strict DFS |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
@@ -338,6 +338,20 @@ On 2026-12-21, the owner authorized production integration of the existing Kiwix
 - The installed computer-focused ZIM is a subset, not all of English Wikipedia. Local link lists can differ from current Live output and can route DFS differently. When Live is disabled, a missing local article is a temporary retrieval failure, never proof of global unreachability. No guided DFS, Kiwix production search proxy, dataset download or Module 4 work is included.
 
 Module 3 benchmark and test results are recorded in [PERFORMANCE.md](PERFORMANCE.md) and [TASKS.md](TASKS.md). The selected Node 24 SQLite API remains a documented maintenance limitation.
+
+## Owner-approved post-release amendment — Module 3.1
+
+The owner authorized a focused Kiwix retrieval-pipeline optimization on `performance-optimization` before Guided DFS. Module 3 is committed as `14c6765`; do not merge to `main`, push, download another dataset, redesign the frontend, alter API contracts or change strict DFS decisions. Keep the current source/snapshot separation and the sequence memory → source-aware SQLite → local Kiwix → protected Live fallback.
+
+- A pre-change audit found speculative work in the existing DFS: when it reaches an unresolved option, `preResolveOptions` requests identities for up to the next 50 unresolved references before the traversal consumes those references. For Kiwix, every uncached reference is a loopback HEAD request (plus any observed redirect hops). The prior Ada Lovelace → Computer run used 1,084 Kiwix HTTP requests for 37 visited articles, 48 examined options and 3,407 extracted options. The batch changes only when identity metadata is requested, but it transfers and validates identities for many options DFS never examines.
+- `KiwixGraphProvider.resolveArticles` queues batch entries before resolving them and does not coalesce identical normalized keys within that pending batch or share an in-flight local lookup. Positive identities are cached by normalized URL/title/redirect aliases and in source-versioned SQLite. A Kiwix 404 has no negative-cache record, so missing titles can be looked up again in later searches; transient failures must not be negatively cached.
+- Keep eager batch resolution for the direct Live Wikipedia provider, where it reduces protected API traffic. The hybrid provider is lazy for every current frame, including frames whose article identity or observation came from Live: a hybrid batch still probes Kiwix for every title before the cursor consumes it. The DFS cursor, option order and branch entry decisions are unchanged.
+- Coalesce same-normalized-key local identity lookups within a resolution batch and across concurrent callers. Count actual local HTTP requests from each Kiwix operation, including the request count attached to a confirmed error, so concurrent callers do not double-count a shared request. Group duplicate Live fallback references before calling the existing protected provider.
+- Use a bounded 2,048-entry in-memory negative identity cache plus a source-scoped SQLite `missing_references` table with a 15-minute TTL. Persist only a confirmed local Kiwix `missing_article`/404. Never cache timeout, cancellation, unavailable service, corrupt data, invalid response or extraction errors as a miss. A successful identity write clears the negative alias; a changed source/snapshot version invalidates negative entries with its Kiwix namespace.
+- Keep positive identity keys normalized over requested/canonical title and recorded redirect aliases. Redirect resolution remains required to establish canonical identity and is counted as real local HTTP traffic; no redirect hop is suppressed.
+- Node's built-in `fetch` is already the local HTTP client. Do not add a custom pool/dependency unless controlled measurement shows connection reuse is missing. Do not reorder options, resolve an unexamined Kiwix candidate, or mark unresolved references as visited.
+
+The matched loopback ZIM benchmarks and bounded hybrid runs used identical pair/budget/cache settings, with new temporary SQLite files under the operating system temp directory. Results, exact paths, memory observations, API caps and limitations are recorded in PERFORMANCE.md. No new ZIM was downloaded; the 25 GiB minimum free-storage rule and all Live request protections remain in force.
 
 ## 13. Technical references
 
