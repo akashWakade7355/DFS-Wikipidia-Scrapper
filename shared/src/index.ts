@@ -33,8 +33,20 @@ export const ArticleUrlSchema = z.string().trim().refine(isArticleUrlShape, {
   message: 'Enter an HTTPS English Wikipedia article URL',
 });
 
-export const ProviderKindSchema = z.enum(['fixture', 'cached', 'live']);
+export const ProviderKindSchema = z.enum([
+  'fixture',
+  'cached',
+  'live',
+  'hybrid',
+]);
 export type ProviderKind = z.infer<typeof ProviderKindSchema>;
+
+export const ArticleDataSourceSchema = z.enum([
+  'fixture',
+  'live-wikipedia',
+  'kiwix',
+]);
+export type ArticleDataSource = z.infer<typeof ArticleDataSourceSchema>;
 
 export const ExtractionStateSchema = z.enum([
   'uninspected',
@@ -54,6 +66,8 @@ export const ArticleIdentitySchema = z.object({
   namespace: z.literal(0),
   requestedReference: z.string().min(1),
   redirectChain: z.array(z.string().min(1)).default([]),
+  dataSource: ArticleDataSourceSchema.optional(),
+  snapshotVersion: z.string().min(1).nullable().optional(),
 });
 export type ArticleIdentity = z.infer<typeof ArticleIdentitySchema>;
 
@@ -64,6 +78,9 @@ export const SearchProfileSchema = z.object({
   networkMs: z.number().nonnegative(),
   identityCacheHits: z.number().int().nonnegative(),
   extractedLinksCacheHits: z.number().int().nonnegative(),
+  kiwixRequests: z.number().int().nonnegative().default(0),
+  kiwixCacheHits: z.number().int().nonnegative().default(0),
+  kiwixMs: z.number().nonnegative().default(0),
 });
 export type SearchProfile = z.infer<typeof SearchProfileSchema>;
 
@@ -74,6 +91,9 @@ export const emptySearchProfile = (): SearchProfile => ({
   networkMs: 0,
   identityCacheHits: 0,
   extractedLinksCacheHits: 0,
+  kiwixRequests: 0,
+  kiwixCacheHits: 0,
+  kiwixMs: 0,
 });
 
 export const SearchInputSchema = z
@@ -172,6 +192,8 @@ export const ArticleNodeSchema = z.object({
   childCount: z.number().int().nonnegative(),
   revisionId: z.string().min(1).nullable(),
   retrievedAt: z.iso.datetime().nullable(),
+  observationSource: ArticleDataSourceSchema.optional(),
+  snapshotVersion: z.string().min(1).nullable().optional(),
 });
 export type ArticleNode = z.infer<typeof ArticleNodeSchema>;
 
@@ -313,6 +335,8 @@ export const PathStepSchema = z.object({
   context: z.string().nullable(),
   next: ArticleIdentitySchema,
   redirectChain: z.array(z.string().min(1)).default([]),
+  observationSource: ArticleDataSourceSchema.optional(),
+  snapshotVersion: z.string().min(1).nullable().optional(),
 });
 export type PathStep = z.infer<typeof PathStepSchema>;
 

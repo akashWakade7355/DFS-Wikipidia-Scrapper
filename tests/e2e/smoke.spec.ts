@@ -12,6 +12,7 @@ test('requires both valid English Wikipedia article URLs', async ({ page }) => {
     .get('/api/health')
     .then((response) => response.json());
   expect(providerConfiguration.liveEnabled).toBe(true);
+  expect(providerConfiguration.kiwixEnabled).toBe(false);
   await expect(page.getByRole('radio')).toHaveCount(0);
   await expect(page.getByText('Fixture demo', { exact: true })).toHaveCount(0);
   await expect(
@@ -54,7 +55,9 @@ test('does not offer a fixture fallback when Live Wikipedia is unavailable', asy
 
   await expect(page.getByRole('radio')).toHaveCount(0);
   await expect(page.getByText('Fixture demo', { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/Live Wikipedia is unavailable/)).toBeVisible();
+  await expect(
+    page.getByText(/Local Kiwix and Live Wikipedia are unavailable/),
+  ).toBeVisible();
   await page
     .getByLabel('Source article URL')
     .fill('https://en.wikipedia.org/wiki/Source');
@@ -105,6 +108,12 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await expect(
     page.getByRole('link', { name: '“destination link” ↗' }),
   ).toBeVisible();
+  await expect(page.locator('.path-panel')).toContainText(
+    'Article source: Automated test fixture',
+  );
+  await expect(page.locator('.path-panel')).toContainText(
+    'Link evidence: Automated test fixture',
+  );
   await expect(page.locator('.article-node.exact-path-node')).toHaveCount(3);
   await expect(page.locator('.react-flow__edge.exact-path-edge')).toHaveCount(
     2,

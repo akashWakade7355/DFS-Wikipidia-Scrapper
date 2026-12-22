@@ -1,5 +1,6 @@
 import type {
   ArticleIdentity,
+  ArticleDataSource,
   ExtractionState,
   LinkOption,
   ProviderKind,
@@ -45,6 +46,8 @@ export interface GraphObservation {
   outgoingOptionCount: number | null;
   revisionId: string | null;
   retrievedAt: string | null;
+  dataSource?: ArticleDataSource;
+  snapshotVersion?: string | null;
 }
 
 export interface ProviderResult<T> {

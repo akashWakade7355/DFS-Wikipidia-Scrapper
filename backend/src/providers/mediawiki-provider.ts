@@ -156,6 +156,8 @@ function withRequestedReference(
         identity: {
           ...resolution.identity,
           requestedReference: reference,
+          dataSource: 'live-wikipedia',
+          snapshotVersion: null,
         },
       }
     : structuredClone(resolution);
@@ -312,6 +314,67 @@ export class MediaWikiProvider implements GraphProvider {
     }
   }
 
+  /** Reads only the existing Live Wikipedia memory/SQLite identity caches. */
+  getCachedResolution(
+    reference: string,
+  ): ProviderResult<ArticleResolution> | null {
+    this.resetUsage();
+    const key = identityKey(reference);
+    const cached = this.caches.identities.get(key);
+    if (cached) {
+      this.usage.cacheHits += 1;
+      this.usage.profile.identityCacheHits += 1;
+      return {
+        value: withRequestedReference(cached, reference),
+        ...this.usage,
+      };
+    }
+    const persistent = this.readPersistentIdentity(reference);
+    if (!persistent) return null;
+    const resolution: ArticleResolution = { identity: persistent };
+    this.caches.identities.set(key, resolution);
+    this.usage.cacheHits += 1;
+    this.usage.profile.identityCacheHits += 1;
+    return {
+      value: withRequestedReference(resolution, reference),
+      ...this.usage,
+    };
+  }
+
+  /** Reads only the existing Live Wikipedia memory/SQLite link caches. */
+  getCachedObservation(
+    article: ArticleIdentity,
+  ): ProviderResult<GraphObservation> | null {
+    this.resetUsage();
+    const cached = this.caches.observations.get(article.pageId);
+    if (cached) {
+      this.usage.cacheHits += 1;
+      this.usage.profile.extractedLinksCacheHits += 1;
+      return {
+        value: {
+          ...cached,
+          providerKind: 'cached',
+          dataSource: 'live-wikipedia',
+          snapshotVersion: null,
+        },
+        ...this.usage,
+      };
+    }
+    const persistent = this.readPersistentObservation(article.pageId);
+    if (!persistent) return null;
+    this.caches.observations.set(article.pageId, persistent);
+    this.usage.cacheHits += 1;
+    this.usage.profile.extractedLinksCacheHits += 1;
+    return {
+      value: {
+        ...persistent,
+        dataSource: 'live-wikipedia',
+        snapshotVersion: null,
+      },
+      ...this.usage,
+    };
+  }
+
   async getOutgoingOptions(
     article: ArticleIdentity,
     signal?: AbortSignal,
@@ -322,7 +385,12 @@ export class MediaWikiProvider implements GraphProvider {
       this.usage.cacheHits += 1;
       this.usage.profile.extractedLinksCacheHits += 1;
       return {
-        value: { ...cached, providerKind: 'cached' },
+        value: {
+          ...cached,
+          providerKind: 'cached',
+          dataSource: 'live-wikipedia',
+          snapshotVersion: null,
+        },
         ...this.usage,
       };
     }
@@ -409,6 +477,8 @@ export class MediaWikiProvider implements GraphProvider {
         outgoingOptionCount: extracted.outgoingOptionCount,
         revisionId: extracted.revisionId,
         retrievedAt: extracted.retrievedAt,
+        dataSource: 'live-wikipedia',
+        snapshotVersion: null,
       };
       this.caches.observations.set(article.pageId, observation);
       this.writePersistentObservation(article, observation);

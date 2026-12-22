@@ -28,6 +28,8 @@ export const DEFAULT_ARTICLE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const MINIMUM_FREE_DISK_BYTES = 25 * 1024 * 1024 * 1024;
 
 export interface PersistentArticleCache {
+  readonly source?: string;
+  readonly sourceVersion?: string;
   getIdentity(reference: string): ArticleIdentity | undefined;
   putIdentity(identity: ArticleIdentity, resolvedAt?: string): void;
   getObservation(pageId: string): GraphObservation | undefined;
@@ -152,7 +154,7 @@ export class SqliteArticleCache implements PersistentArticleCache {
   readonly source: string;
   readonly maxBytes: number;
   private readonly ttlMs: number;
-  private readonly sourceVersion: string;
+  readonly sourceVersion: string;
   private readonly schemaVersion: number;
   private readonly extractionSchemaVersion: number;
   private readonly now: () => number;
@@ -428,6 +430,14 @@ export class SqliteArticleCache implements PersistentArticleCache {
       outgoingOptionCount: row.outgoing_option_count,
       revisionId: row.revision_id,
       retrievedAt: row.retrieved_at,
+      ...(this.source === LIVE_WIKIPEDIA_CACHE_SOURCE
+        ? { dataSource: 'live-wikipedia' as const }
+        : this.source.startsWith('kiwix:')
+          ? { dataSource: 'kiwix' as const }
+          : {}),
+      snapshotVersion: this.source.startsWith('kiwix:')
+        ? this.sourceVersion
+        : null,
     };
   }
 

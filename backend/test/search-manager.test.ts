@@ -15,12 +15,14 @@ const input = {
   maxArticles: 5,
 };
 
-function delayedLiveProvider(): GraphProvider {
+function delayedLiveProvider(
+  kind: GraphProvider['kind'] = 'live',
+): GraphProvider {
   const fixture = new FixtureProvider(backtrackingFixture, {
     resolveDelayMs: 30,
   });
   return {
-    kind: 'live',
+    kind,
     resolveArticle: (reference, signal) =>
       fixture.resolveArticle(reference, signal),
     getOutgoingOptions: (article, signal) =>
@@ -67,6 +69,20 @@ describe('SearchManager', () => {
       expect.objectContaining({ code: 'provider_unavailable' }),
     );
     expect(store.size).toBe(0);
+  });
+
+  it('allows a local-only run when the Kiwix dataset is enabled and Live is disabled', async () => {
+    const manager = new SearchManager({
+      liveEnabled: false,
+      kiwixEnabled: true,
+      createProvider: () => delayedLiveProvider('hybrid'),
+    });
+    const handle = manager.start(input, 'kiwix-session');
+    const result = await handle.completion;
+    expect(result.status).toBe('found');
+    expect(
+      manager.get(handle.job.jobId, 'kiwix-session').job.providerKind,
+    ).toBe('hybrid');
   });
 
   it('allows only one active live run and cancellation is idempotent and owner-checked', async () => {

@@ -55,6 +55,18 @@ export interface KiwixPrototypeObservation {
   totalMs: number;
 }
 
+export interface KiwixPrototypeIdentity {
+  bookName: string;
+  requestedTitle: string;
+  canonicalTitle: string;
+  articleUrl: string;
+  contentPath: string;
+  redirectUrls: string[];
+  redirectChain: string[];
+  httpRequests: number;
+  retrievalMs: number;
+}
+
 interface RetrievedHtml {
   html: string;
   finalUrl: URL;
@@ -202,6 +214,11 @@ export class KiwixPrototypeProvider {
   private readonly maxResponseBytes: number;
   private readonly maxRedirects: number;
   private readonly fetcher: typeof fetch;
+  private httpRequests = 0;
+
+  get httpRequestsMade(): number {
+    return this.httpRequests;
+  }
 
   constructor(options: KiwixPrototypeOptions) {
     if (!/^[a-z0-9_-]+$/i.test(options.bookName)) {
@@ -321,9 +338,70 @@ export class KiwixPrototypeProvider {
     };
   }
 
+  async resolveArticle(
+    reference: string,
+    signal?: AbortSignal,
+  ): Promise<KiwixPrototypeIdentity> {
+    let parsed: ParsedArticleUrl;
+    try {
+      parsed = parseEnglishWikipediaArticleUrl(reference);
+    } catch (error) {
+      throw new KiwixPrototypeError(
+        'invalid_reference',
+        error instanceof Error ? error.message : 'Invalid article reference',
+      );
+    }
+    const retrieved = await this.retrieve(parsed, signal, 'HEAD');
+    const contentPath = retrieved.finalUrl.pathname.slice(
+      this.contentPrefix.length + 1,
+    );
+    const canonicalTitle = titleFromKiwixContentUrl(
+      retrieved.finalUrl,
+      this.contentPrefix,
+    );
+    if (!contentPath || !canonicalTitle) {
+      throw new KiwixPrototypeError(
+        'invalid_data',
+        'Kiwix did not return a canonical article location',
+      );
+    }
+    const redirectTitles = [
+      parsed.requestedTitle,
+      ...retrieved.redirectUrls
+        .map((value) =>
+          titleFromKiwixContentUrl(new URL(value), this.contentPrefix),
+        )
+        .filter((value): value is string => value !== null),
+    ];
+    const redirectChain = redirectTitles
+      .map(normalizeTitle)
+      .filter(
+        (title, index, values) =>
+          title && title !== canonicalTitle && values.indexOf(title) === index,
+      );
+    if (
+      normalizeTitle(parsed.requestedTitle) !== canonicalTitle &&
+      redirectTitles.some((title) => normalizeTitle(title) === canonicalTitle)
+    ) {
+      redirectChain.push(canonicalTitle);
+    }
+    return {
+      bookName: this.bookName,
+      requestedTitle: parsed.requestedTitle,
+      canonicalTitle,
+      articleUrl: wikipediaUrl(canonicalTitle),
+      contentPath,
+      redirectUrls: retrieved.redirectUrls,
+      redirectChain: redirectChain.length > 1 ? redirectChain : [],
+      httpRequests: retrieved.httpRequests,
+      retrievalMs: retrieved.retrievalMs,
+    };
+  }
+
   private async retrieve(
     parsed: ParsedArticleUrl,
     externalSignal?: AbortSignal,
+    method: 'GET' | 'HEAD' = 'GET',
   ): Promise<RetrievedHtml> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort('timeout'), this.timeoutMs);
@@ -348,8 +426,9 @@ export class KiwixPrototypeProvider {
         }
         let response: Response;
         try {
+          this.httpRequests += 1;
           response = await this.fetcher(currentUrl.href, {
-            method: 'GET',
+            method,
             redirect: 'manual',
             headers: { accept: 'text/html' },
             signal: controller.signal,
@@ -406,11 +485,14 @@ export class KiwixPrototypeProvider {
             'Kiwix returned a non-HTML article response',
           );
         }
-        const html = await readBoundedText(
-          response,
-          this.maxResponseBytes,
-          controller.signal,
-        );
+        const html =
+          method === 'HEAD'
+            ? ''
+            : await readBoundedText(
+                response,
+                this.maxResponseBytes,
+                controller.signal,
+              );
         return {
           html,
           finalUrl: currentUrl,

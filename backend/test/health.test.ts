@@ -13,6 +13,8 @@ describe('health endpoint', () => {
     expect(response.body).toMatchObject({
       status: 'ok',
       liveEnabled: false,
+      kiwixEnabled: false,
+      kiwixSnapshotVersion: null,
       liveOperationalLimits: {
         maxRequests: 100,
         minRequestIntervalMs: 1_000,

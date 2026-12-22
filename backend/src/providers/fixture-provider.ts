@@ -99,6 +99,8 @@ export class FixtureProvider implements GraphProvider {
       value: {
         ...article.identity,
         requestedReference: reference,
+        dataSource: 'fixture',
+        snapshotVersion: null,
         redirectChain:
           this.normalizeReference(reference) === canonicalReference
             ? [...article.identity.redirectChain]
@@ -137,6 +139,8 @@ export class FixtureProvider implements GraphProvider {
         outgoingOptionCount: options.length,
         revisionId: null,
         retrievedAt: null,
+        dataSource: 'fixture',
+        snapshotVersion: null,
       },
       networkRequests: 0,
       cacheHits: 0,

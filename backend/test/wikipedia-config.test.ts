@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   createConfiguredMediaWikiScheduler,
+  resolveKiwixConfiguration,
   resolveMediaWikiConfiguration,
   VALIDATED_WIKIMEDIA_LIMITS,
 } from '../src/services/wikipedia-config.js';
@@ -66,5 +70,53 @@ describe('Wikimedia live configuration', () => {
         WIKIPATH_ARTICLE_CACHE_MAX_BYTES: 'not-a-number',
       }),
     ).toThrow(/positive integer/);
+  });
+});
+
+describe('Kiwix dataset configuration', () => {
+  it('hashes the explicitly configured ZIM snapshot and permits only a loopback server', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'wikipath-kiwix-config-'));
+    const zimPath = join(directory, 'fixture.zim');
+    writeFileSync(zimPath, 'deterministic test archive');
+    try {
+      expect(
+        resolveKiwixConfiguration({
+          WIKIPATH_KIWIX_ENABLED: 'true',
+          WIKIPATH_KIWIX_BASE_URL: 'http://127.0.0.1:8179',
+          WIKIPATH_KIWIX_BOOK_NAME: 'fixture_book',
+          WIKIPATH_KIWIX_ZIM_PATH: zimPath,
+        }),
+      ).toMatchObject({
+        enabled: true,
+        available: true,
+        bookName: 'fixture_book',
+        snapshotVersion: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+      });
+      expect(() =>
+        resolveKiwixConfiguration({
+          WIKIPATH_KIWIX_ENABLED: 'true',
+          WIKIPATH_KIWIX_BASE_URL: 'http://example.org:8179',
+          WIKIPATH_KIWIX_BOOK_NAME: 'fixture_book',
+          WIKIPATH_KIWIX_ZIM_PATH: zimPath,
+        }),
+      ).toThrow(/loopback/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the runtime usable when the configured dataset file is unavailable', () => {
+    expect(
+      resolveKiwixConfiguration({
+        WIKIPATH_KIWIX_ENABLED: 'true',
+        WIKIPATH_KIWIX_BOOK_NAME: 'fixture_book',
+        WIKIPATH_KIWIX_ZIM_PATH: '/tmp/no-such-wikipath-dataset.zim',
+      }),
+    ).toMatchObject({
+      enabled: true,
+      available: false,
+      snapshotVersion: null,
+      unavailableReason: 'Configured Kiwix ZIM file is unavailable',
+    });
   });
 });

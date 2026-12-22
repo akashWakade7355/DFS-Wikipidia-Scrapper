@@ -25,6 +25,7 @@ import {
   OperationalLimitsSchema,
   TraversalEventSchema,
   type ArticleNode as Article,
+  type ArticleDataSource,
   type LinkOption,
   type NavigationPath,
   type OperationalLimits,
@@ -47,6 +48,9 @@ type RunResponse = { job: SearchJob };
 type ProviderConfiguration = {
   liveEnabled: boolean;
   liveOperationalLimits: OperationalLimits;
+  kiwixEnabled: boolean;
+  kiwixSnapshotVersion: string | null;
+  kiwixUnavailableReason: string | null;
 };
 type EntryCue = Extract<TraversalVisualCue, { kind: 'entry' }>;
 type ReturnCue = Extract<TraversalVisualCue, { kind: 'return' }>;
@@ -112,11 +116,31 @@ function displayState(job: SearchJob): string {
   }[job.state];
 }
 
+function sourceLabel(source?: ArticleDataSource): string {
+  switch (source) {
+    case 'kiwix':
+      return 'Kiwix local dataset';
+    case 'live-wikipedia':
+      return 'Live Wikipedia';
+    case 'fixture':
+      return 'Automated test fixture';
+    default:
+      return 'Not yet observed';
+  }
+}
+
 function App() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [budget, setBudget] = useState(1000);
   const [liveEnabled, setLiveEnabled] = useState(false);
+  const [kiwixEnabled, setKiwixEnabled] = useState(false);
+  const [kiwixSnapshotVersion, setKiwixSnapshotVersion] = useState<
+    string | null
+  >(null);
+  const [kiwixUnavailableReason, setKiwixUnavailableReason] = useState<
+    string | null
+  >(null);
   const [liveConfigurationLoaded, setLiveConfigurationLoaded] = useState(false);
   const [liveOperationalLimits, setLiveOperationalLimits] =
     useState<OperationalLimits | null>(null);
@@ -164,12 +188,17 @@ function App() {
           configuration.liveOperationalLimits,
         );
         setLiveEnabled(configuration.liveEnabled);
+        setKiwixEnabled(configuration.kiwixEnabled);
+        setKiwixSnapshotVersion(configuration.kiwixSnapshotVersion);
+        setKiwixUnavailableReason(configuration.kiwixUnavailableReason);
         setLiveOperationalLimits(limits);
         setLiveConfigurationLoaded(true);
       })
       .catch(() => {
         if (cancelled) return;
         setLiveEnabled(false);
+        setKiwixEnabled(false);
+        setKiwixSnapshotVersion(null);
         setLiveOperationalLimits(null);
         setLiveConfigurationLoaded(true);
       });
@@ -588,9 +617,10 @@ function App() {
       setError('Article budget must be an integer between 1 and 100,000.');
       return;
     }
-    if (!liveEnabled) {
+    if (!liveEnabled && !kiwixEnabled) {
       setError(
-        'Live Wikipedia is unavailable. Check the backend contact and live access configuration.',
+        kiwixUnavailableReason ??
+          'No article source is available. Check the local Kiwix dataset and Live Wikipedia configuration.',
       );
       return;
     }
@@ -766,10 +796,8 @@ function App() {
             </label>
             <p className="helper" role="status">
               {!liveConfigurationLoaded
-                ? 'Checking Live Wikipedia configuration…'
-                : liveEnabled && liveOperationalLimits
-                  ? `Live Wikipedia request safeguards: at most ${liveOperationalLimits.maxRequests} API requests per run, one active run and one request at a time; at least ${liveOperationalLimits.minRequestIntervalMs.toLocaleString()} ms between requests, ${liveOperationalLimits.requestTimeoutMs / 1_000}s per request and ${liveOperationalLimits.maxRunDurationMs / 60_000} min per run.`
-                  : 'Live Wikipedia is unavailable. Configure the backend project contact and enable live access to start a search.'}
+                ? 'Checking local Kiwix and Live Wikipedia availability…'
+                : `${kiwixEnabled ? `Local Kiwix dataset enabled${kiwixSnapshotVersion ? ` · snapshot ${kiwixSnapshotVersion.slice(7, 19)}` : ''}. ` : ''}${liveEnabled && liveOperationalLimits ? `Live Wikipedia fallback is enabled with at most ${liveOperationalLimits.maxRequests} API requests per run, one active run and one request at a time; at least ${liveOperationalLimits.minRequestIntervalMs.toLocaleString()} ms between requests, ${liveOperationalLimits.requestTimeoutMs / 1_000}s per request and ${liveOperationalLimits.maxRunDurationMs / 60_000} min per run.` : kiwixEnabled ? 'Live fallback is disabled; articles outside this local dataset cannot be retrieved.' : (kiwixUnavailableReason ?? 'Local Kiwix and Live Wikipedia are unavailable. Configure one article source to start a search.')}`}
             </p>
             {error && (
               <p className="error" role="alert">
@@ -781,7 +809,7 @@ function App() {
               type="submit"
               disabled={
                 busy ||
-                !liveEnabled ||
+                (!liveEnabled && !kiwixEnabled) ||
                 !validArticleUrl(sourceUrl) ||
                 !validArticleUrl(targetUrl) ||
                 !Number.isInteger(budget) ||
@@ -873,9 +901,9 @@ function App() {
               </span>
             </div>
           )}
-          {terminal && job.providerKind === 'live' && (
+          {terminal && ['live', 'hybrid'].includes(job.providerKind) && (
             <details className="panel profile-panel">
-              <summary>Live request timing profile</summary>
+              <summary>Article source timing profile</summary>
               <dl>
                 <div>
                   <dt>Identity resolution</dt>
@@ -901,6 +929,22 @@ function App() {
                   <dt>Extracted link cache hits</dt>
                   <dd>{job.profile.extractedLinksCacheHits}</dd>
                 </div>
+                {job.providerKind === 'hybrid' && (
+                  <>
+                    <div>
+                      <dt>Kiwix local requests</dt>
+                      <dd>{job.profile.kiwixRequests}</dd>
+                    </div>
+                    <div>
+                      <dt>Kiwix cache hits</dt>
+                      <dd>{job.profile.kiwixCacheHits}</dd>
+                    </div>
+                    <div>
+                      <dt>Kiwix retrieval and parsing</dt>
+                      <dd>{job.profile.kiwixMs.toFixed(0)} ms</dd>
+                    </div>
+                  </>
+                )}
               </dl>
               <p className="helper">
                 Resolution time includes its API wait and network time; cache
@@ -1091,6 +1135,16 @@ function App() {
                   <p className="helper">
                     {selected.status} · depth {selected.depth}
                     <br />
+                    Article identity: {sourceLabel(selected.article.dataSource)}
+                    <br />
+                    Link observation:{' '}
+                    {sourceLabel(
+                      selected.observationSource ?? selected.article.dataSource,
+                    )}
+                    {selected.snapshotVersion
+                      ? ` · snapshot ${selected.snapshotVersion.slice(7, 19)}`
+                      : ''}
+                    <br />
                     {selected.extractionState === 'uninspected'
                       ? 'Links not inspected'
                       : selected.extractionState === 'partial'
@@ -1215,7 +1269,7 @@ function App() {
               <>
                 <p className="helper">
                   {pathTotal} clicks · first route found by DFS, not necessarily
-                  the shortest. {path.providerKind} data.
+                  the shortest. Each article and link lists its recorded source.
                 </p>
                 <ol className="path-steps">
                   <li className="path-article">
@@ -1234,6 +1288,12 @@ function App() {
                           Source and destination
                         </span>
                       )}
+                      <small>
+                        Article source: {sourceLabel(path.source.dataSource)}
+                        {path.source.snapshotVersion
+                          ? ` · snapshot ${path.source.snapshotVersion.slice(7, 19)}`
+                          : ''}
+                      </small>
                     </div>
                   </li>
                   {pathPage.map((step) => (
@@ -1251,6 +1311,12 @@ function App() {
                           ” ↗
                         </a>
                       </div>
+                      <small className="helper">
+                        Link evidence: {sourceLabel(step.observationSource)}
+                        {step.snapshotVersion
+                          ? ` · snapshot ${step.snapshotVersion.slice(7, 19)}`
+                          : ''}
+                      </small>
                       <div className="path-article">
                         <span className="path-number">{step.position}</span>
                         <div>
@@ -1262,6 +1328,12 @@ function App() {
                           >
                             Open article ↗
                           </a>
+                          <small>
+                            Article source: {sourceLabel(step.next.dataSource)}
+                            {step.next.snapshotVersion
+                              ? ` · snapshot ${step.next.snapshotVersion.slice(7, 19)}`
+                              : ''}
+                          </small>
                           {step.context && <small>{step.context}</small>}
                           {step.redirectChain.length > 0 && (
                             <small>

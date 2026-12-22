@@ -1,6 +1,6 @@
 # WikiPath
 
-A local-first educational English Wikipedia graph explorer using strict depth-first search. Searches use Live Wikipedia and display real traversal progress, the DFS tree and the exact path. Deterministic fixture providers remain available to automated tests only.
+A local-first educational English Wikipedia graph explorer using strict depth-first search. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-If you do not already have a root `.env`, copy `.env.example` to `.env`; preserve an existing local `.env`. Open the application at **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to the API. Live Wikipedia is the only runtime search source; there is no provider selector. Both URL fields start empty and require an explicit Start search action.
+If you do not already have a root `.env`, copy `.env.example` to `.env`; preserve an existing local `.env`. Open the application at **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to the API. There is no provider selector. Both URL fields start empty and require an explicit Start search action.
 
 To serve the built frontend and API from one Express origin on loopback:
 
@@ -39,15 +39,15 @@ Initialize the anonymous browser session with `GET /api/session` and retain its 
 }
 ```
 
-Search requests default to Live Wikipedia. The optional compatibility field `provider` accepts only `live`; an explicit `fixture` value or any unknown provider value is rejected. The API returns `202` and a job ID. Read `GET /api/runs/:jobId` for status, `/tree`, `/nodes/:nodeId/options`, `/history`, and `/path` for bounded, paged recorded results. Subscribe to `/events` for ordered Server-Sent Events; reconnect with the `Last-Event-ID` header. Cancel with same-origin `POST /api/runs/:jobId/cancel`. Keep the session cookie on every request. Mutation requests require a matching local `Origin` header.
+The compatibility request field `provider` accepts only the literal `live`; it is not a runtime source selector. Runtime retrieval follows backend configuration. An explicit `fixture` value or any unknown provider value is rejected. The API returns `202` and a job ID. Read `GET /api/runs/:jobId` for status, `/tree`, `/nodes/:nodeId/options`, `/history`, and `/path` for bounded, paged recorded results. Subscribe to `/events` for ordered Server-Sent Events; reconnect with the `Last-Event-ID` header. Cancel with same-origin `POST /api/runs/:jobId/cancel`. Keep the session cookie on every request. Mutation requests require a matching local `Origin` header.
 
-Live requests remain disabled until the backend has a valid `WIKIPATH_WIKIMEDIA_CONTACT` and `WIKIPATH_WIKIMEDIA_LIVE=true` in the ignored root `.env`; restart the backend after changing them. The app does not fall back to fixture data when Live Wikipedia is unavailable, and Start remains disabled until live access is configured. The form reports the active live limits before Start: one active run, at most 100 API requests per run, one request at a time, at least one second between requests, a 15-second request timeout, a three-minute run cap, bounded responses, retries and bounded article caches. The article budget does not grant permission to make that many requests. Keep real runs small; deterministic fixture graphs are used by automated tests.
+Live requests remain disabled until the backend has a valid `WIKIPATH_WIKIMEDIA_CONTACT` and `WIKIPATH_WIKIMEDIA_LIVE=true` in the ignored root `.env`; restart the backend after changing them. When both Kiwix and Live are enabled, each source lookup checks memory and its own SQLite namespace, then tries Kiwix, then the protected Live provider. Kiwix is disabled unless `WIKIPATH_KIWIX_ENABLED=true` and the configured ZIM file is present. The Kiwix HTTP service must run on loopback; a missing page, unavailable service or failed extraction falls back to Live when Live is enabled. With Live disabled, an unavailable local article produces an incomplete search rather than a false unreachable result. The form reports the active source configuration and Live limits: one active run, at most 100 API requests per run, one request at a time, at least one second between requests, a 15-second request timeout, a three-minute run cap, bounded responses, retries and bounded article caches. The article budget does not grant permission to make that many Wikipedia requests. Keep real runs small; deterministic fixture graphs are used by automated tests.
 
 The default article budget is 1,000 (allowed range 1–100,000). The separate in-memory run store retains at most 20 jobs, up to 8 MB per run and 32 MB total; collection pages are capped at 200 records. Completed runs expire after one hour and run history is cleared on restart. Article identities, redirects and complete ordered link observations may persist in the optional SQLite cache; they expire after 24 hours by default and are shown as cached historical data. A resource cap can stop a search as incomplete while preserving retained evidence. The 100,000-node budget is algorithm-tested with fixtures; it is not a promise that a full-size result fits in the interactive store or that large live crawls are appropriate.
 
 ### Persistent article cache
 
-When Live Wikipedia is enabled, the backend opens a bounded SQLite cache at `~/WikiPathData/database/graph.sqlite`. It defaults to 1 GiB and a 24-hour freshness window. Configure it with `WIKIPATH_ARTICLE_CACHE_DB_PATH`, `WIKIPATH_ARTICLE_CACHE_MAX_BYTES` and `WIKIPATH_ARTICLE_CACHE_TTL_MS` in the ignored root `.env`. The database stores canonical article IDs/titles/URLs, redirect aliases, revision/retrieval metadata and complete ordered link evidence. Live and future data-source records have separate keys. Failed or partial article extractions are not saved as complete data.
+When either runtime source is enabled, the backend opens a bounded SQLite cache at `~/WikiPathData/database/graph.sqlite`. It defaults to 1 GiB and a 24-hour freshness window. Configure it with `WIKIPATH_ARTICLE_CACHE_DB_PATH`, `WIKIPATH_ARTICLE_CACHE_MAX_BYTES` and `WIKIPATH_ARTICLE_CACHE_TTL_MS` in the ignored root `.env`. Live Wikipedia and Kiwix observations use separate source keys; Kiwix rows are versioned by the SHA-256 of the configured ZIM. The database stores canonical article identities, redirect aliases, source/snapshot provenance, revision/retrieval metadata and complete ordered link evidence. Failed or partial article extractions are not saved as complete data.
 
 The cache stops writing when its budget is reached or when a write would leave less than 25 GiB of free disk space. Cache initialization or write failure does not interrupt a search; the bounded in-memory cache and existing request scheduler remain in effect. The database is not in Git and does not persist runs, SSE events or paths. To clear cached article data, stop the backend and remove `~/WikiPathData/database/graph.sqlite` and any matching `graph.sqlite-journal`, `graph.sqlite-wal` or `graph.sqlite-shm` sidecars. This cleanup does not touch the Kiwix ZIM archive.
 
@@ -78,10 +78,18 @@ npm run build
 
 Browser tests use Playwright. Install its Chromium runtime once with `npm run test:e2e:install`, then run `npm run test:e2e`.
 
-## Optional Kiwix performance prototype
+## Kiwix setup
 
-The production application still uses Live Wikipedia as its only runtime provider. An isolated Module 1 prototype can read a verified local Kiwix archive for comparison, but it is not connected to SearchManager, the public API or DFS. The downloaded ZIM, native Kiwix tool and data directories live outside the repository under `~/WikiPathData`; do not add them to Git. The prototype reports local retrieval and parse times and preserves the actual local href evidence. Its current small comparison found differing link counts and ordering, so it does not establish compatibility with the exact live DFS evidence model.
+The existing ZIM, SQLite database and native Kiwix tools must stay outside the repository. Set `WIKIPATH_KIWIX_ENABLED=true`, `WIKIPATH_KIWIX_BASE_URL`, `WIKIPATH_KIWIX_BOOK_NAME` and `WIKIPATH_KIWIX_ZIM_PATH` in the ignored root `.env`. The backend verifies the dataset file and uses its SHA-256 as the snapshot version. Start `kiwix-serve` on loopback with the same ZIM and book name, for example:
 
-See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured results, disk/checksum details, limitations and loopback-only reproduction commands. This benchmark uses the current project `.env` and existing request safeguards; it does not change the local configuration.
+```sh
+"$HOME/WikiPathData/metadata/kiwix-tools/kiwix-serve" \
+  --address=127.0.0.1 --port=8179 --threads=1 \
+  "$HOME/WikiPathData/zim/wikipedia_en_computer_nopic_2026-12.zim"
+```
+
+Restart the backend after changing the environment. Kiwix coverage depends on the installed archive; this computer-focused dataset is not all of Wikipedia. The provider uses local HEAD requests for link identity checks and downloads/extracts full HTML only when DFS visits an article. It preserves ordered link evidence from the selected source, but the ZIM's observations can differ from current Live Wikipedia revisions and link ordering. Source and snapshot labels make that provenance visible.
+
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured Module 2 and Module 3 results, archive size/hash, bounded traversal results and limitations. All live benchmarks use the configured Wikimedia scheduler and its existing request safeguards.
 
 No public deployment or persistent run history is part of this MVP. Keep the service bound to loopback; run history remains in memory and clears on restart, while the optional article cache persists outside the repository.

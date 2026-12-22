@@ -532,6 +532,8 @@ export async function runDepthFirstSearch(
           currentNode.outgoingOptionCount = observation.outgoingOptionCount;
           currentNode.revisionId = observation.revisionId;
           currentNode.retrievedAt = observation.retrievedAt;
+          currentNode.observationSource = observation.dataSource;
+          currentNode.snapshotVersion = observation.snapshotVersion ?? null;
           metrics.optionsExtracted += options.length;
           recordEvent({
             kind: 'options_extracted',
@@ -960,6 +962,10 @@ function reconstructPath(
       context: option.context,
       next: node.article,
       redirectChain: [...option.redirectChain],
+      ...(parentNode.observationSource
+        ? { observationSource: parentNode.observationSource }
+        : {}),
+      snapshotVersion: parentNode.snapshotVersion ?? null,
     });
     currentId = parent.parentId;
   }

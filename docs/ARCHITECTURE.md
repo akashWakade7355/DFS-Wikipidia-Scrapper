@@ -4,7 +4,7 @@
 |---|---|
 | Document | ARCHITECTURE.md |
 | Version | 1.1 |
-| Status | Owner-authorized runtime provider update |
+| Status | Owner-authorized Modules 1–3; production Kiwix integration complete |
 | Requirements baseline | PRD.md v1.3 |
 | Scope | P0 MVP, source-to-destination strict DFS |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
@@ -76,7 +76,7 @@ The DFS engine depends only on a GraphProvider contract, not on Express, React, 
 - Get an ordered list of eligible outgoing link options for a canonical article, with provenance, source data, extraction completeness and errors.
 - Accept a cancellation signal and report request/cache metadata.
 
-Use MediaWikiProvider as the only runtime provider. FixtureProvider remains available through internal dependency injection for deterministic automated tests and stress runs; it is not selectable through the frontend or public API. The search API defaults to live and rejects explicit fixture selection. Fixtures may exercise 100,000 nodes without sending network traffic. A future offline provider can use the same interface only after a separately approved scope change and must disclose dataset timestamp and whether exact anchor labels/order are available. A links-only dump without equivalent order and provenance cannot be presented as the exact live DFS required by the PRD.
+The original runtime baseline used MediaWikiProvider as its only runtime provider. The owner-approved Module 3 amendment below adds the source-aware KiwixGraphProvider when Kiwix is explicitly configured. FixtureProvider remains available through internal dependency injection for deterministic automated tests and stress runs; it is not selectable through the frontend or public API. Fixtures may exercise 100,000 nodes without sending network traffic. Every runtime observation discloses its actual source and, for Kiwix, its dataset snapshot. Kiwix observations are not treated as equivalent to a current Live Wikipedia observation.
 
 ### 4.2 Source and destination validation
 
@@ -188,7 +188,7 @@ All endpoints are same-origin, use JSON unless SSE, and are scoped to an anonymo
 | GET /api/searches/:id/history?cursor=&limit= | Page all retained ordered traversal/backtrack events. |
 | GET /api/searches/:id/path?cursor=&limit= | Read ordered successful path metadata/steps; explicit path-unavailable state if not found. |
 
-The current Express route names use `/api/runs`. The start request accepts both article URLs and the article budget; its provider field defaults to `live` and accepts no other value. Requests that explicitly specify `fixture` are invalid. The server constructs MediaWikiProvider internally and never accepts a client-supplied provider implementation.
+The current Express route names use `/api/runs`. The start request accepts both article URLs and the article budget; its provider field defaults to `live` and accepts no other value. Requests that explicitly specify `fixture` are invalid. The server constructs its configured source-aware provider internally and never accepts a client-supplied provider implementation.
 
 For SSE, assign monotonic sequence IDs when events are recorded. A client connects after job creation; on first connection replay retained events after its known sequence (or provide snapshot and subsequent events). On reconnect use Last-Event-ID, deduplicate events, detect gaps, and refresh summary/paginated data if replay is too large or unavailable. Snapshot and subscription must be coordinated so no events are lost between them. Keep full retained traversal history separately from the transport buffer. Never include entire adjacency lists, path or tree in every progress event. Use heartbeat, no-cache, disable response buffering where applicable and respect stream backpressure. Slow/disconnected clients must not block DFS or cause unlimited queued writes. On terminal event, client closes its EventSource; it can still inspect via REST. A disconnect is not a failure or cancel by itself; the run remains bounded by its limits.
 
@@ -326,6 +326,18 @@ On 2026-12-21, the owner authorized an optional persistent cache for the existin
 - Exclude database files and SQLite sidecars from Git. Manual cleanup is to stop the backend and remove only `graph.sqlite` plus its SQLite sidecars; never remove the separate Kiwix archive as part of cache cleanup.
 
 This amendment does not alter DFS, API pacing/caps, cancellation, SSE, run storage or the frontend. The selected built-in SQLite API is marked Active Development in Node 24; its stability status is recorded as a maintenance limitation.
+
+## Owner-approved post-release amendment — Module 3
+
+On 2026-12-21, the owner authorized production integration of the existing Kiwix prototype and downloaded ZIM on `performance-optimization`. This amendment adds local Kiwix ahead of Live Wikipedia while leaving the strict DFS implementation, API contract, frontend layout, cancellation, SSE, traversal limits and run storage unchanged.
+
+- Runtime retrieval checks bounded in-memory identity/observation caches and the corresponding source-scoped SQLite namespace before requesting data. Kiwix identity resolution uses loopback HEAD requests and observed redirects; full HTML extraction and the existing ordered extractor run when DFS expands a visited Kiwix article. A missing article, unavailable local service, corrupt response or failed/partial extraction falls back to the existing MediaWikiProvider only when Live access is enabled. All Live operations still use the fixed Action API endpoint and the existing serial scheduler, contact-identifying User-Agent, request cap, response cap, timeout, retry/backoff and cancellation.
+- Keep Kiwix and Live observations separate. Kiwix rows use source `kiwix:<bookName>` and the configured ZIM SHA-256 as the source version; a changed snapshot invalidates only that Kiwix namespace. Live rows remain in `live-wikipedia`. Do not combine the ordered option arrays or claim revision parity. A traversal may contain both sources, and article identity, observation source and snapshot provenance are available to the existing UI and exact path evidence.
+- Preserve original Kiwix hrefs, local safe-click URLs, observed labels, context and DOM order. Map local Kiwix target references to canonical English Wikipedia article URLs for identity resolution without changing their observed hrefs. Cache only complete observations. Memory caches are bounded to 1,024 identities/2 MB and 32 observations/8 MB; persistent SQLite retains its configured 1 GiB default, TTL and 25 GiB free-space floor.
+- Configure Kiwix explicitly with `WIKIPATH_KIWIX_ENABLED=true`, a loopback `WIKIPATH_KIWIX_BASE_URL`, `WIKIPATH_KIWIX_BOOK_NAME` and `WIKIPATH_KIWIX_ZIM_PATH`. The backend hashes the configured external ZIM for snapshot provenance. The service must be started against that same file and remain loopback-only. Keep all ZIM and database files outside Git and preserve the existing local `.env` unless the owner changes it.
+- The installed computer-focused ZIM is a subset, not all of English Wikipedia. Local link lists can differ from current Live output and can route DFS differently. When Live is disabled, a missing local article is a temporary retrieval failure, never proof of global unreachability. No guided DFS, Kiwix production search proxy, dataset download or Module 4 work is included.
+
+Module 3 benchmark and test results are recorded in [PERFORMANCE.md](PERFORMANCE.md) and [TASKS.md](TASKS.md). The selected Node 24 SQLite API remains a documented maintenance limitation.
 
 ## 13. Technical references
 

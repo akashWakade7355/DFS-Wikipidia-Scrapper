@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.2 |
-| Status | M7, Module 1 and Module 2 complete |
+| Version | 1.3 |
+| Status | M7 and Modules 1–3 complete; awaiting owner approval for Module 4 |
 | Scope | P0 MVP: English Wikipedia source-to-destination strict DFS |
 | Baselines | PRD.md v1.3; ARCHITECTURE.md v1.1; DESIGN.md v1.1; RULES.md v1.0 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 core tasks and Module 2 acceptance complete |
-| Current milestone | Module 2 complete; awaiting owner approval before Module 3 |
-| Start authorization | GRANTED — T01–T30 and post-release Modules 1 and 2 separately owner-authorized |
+| Current implementation progress | 30/30 core tasks and Modules 1–3 complete |
+| Current milestone | Post-release Module 3 complete; stop before Module 4 |
+| Start authorization | GRANTED — T01–T30 and post-release Modules 1–3 separately owner-authorized |
 
 ## 1. Purpose and execution policy
 
@@ -303,6 +303,22 @@ The successful live benchmark measured 4,844.890 ms average / 4,921.036 ms media
 Verified after the final benchmark-script correction: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (18 files / 121 tests), `npm run test:e2e` (6 journeys), `npm run build` and `git diff --check` all pass. Unit/API and Playwright suites needed local loopback permission. The build keeps the existing Zod annotation notices and 531.85 kB Vite chunk warning. The benchmark used the existing serialized scheduler, request pacing and maxlag setting; current Wikimedia API etiquette and API Usage Guidelines were reviewed. The contact is kept only in ignored local `.env`.
 
 The selected `node:sqlite` API is Active Development in Node 24. This is a documented maintenance limitation. The warm-SQLite process boundary clears backend-provider memory, but the benchmark invokes the provider directly rather than measuring Express HTTP overhead or a full `server.ts` shutdown/start. No Module 3 work, Kiwix runtime integration, commit or push was performed.
+
+## Post-release Module 3 — production Kiwix integration (complete, 2026-12-21)
+
+The owner authorized production integration on `performance-optimization`. The source-aware order is memory cache → source-scoped SQLite → local Kiwix → protected Live Wikipedia fallback. The existing computer-focused ZIM, Kiwix reader and ordered extractor were reused; no dataset was downloaded. Kiwix and Live observations remain separate, Kiwix cache rows are versioned by ZIM SHA-256, and article/path evidence exposes source and snapshot provenance. The strict DFS traversal logic and frontend layout were preserved. Kiwix coverage is a subset of English Wikipedia; the adapter does not claim revision parity with current Live observations.
+
+- [x] Inspected the existing archive and tool; used a loopback-only Kiwix server and verified storage stayed above the 25 GiB minimum (50 GiB available at final check).
+- [x] Integrated Kiwix identity/redirect and ordered extraction into the runtime provider with source-specific SQLite rows and snapshot invalidation.
+- [x] Handled missing pages, unavailable/corrupt/partial responses, cancellation and protected Live fallback.
+- [x] Exposed article and path source/snapshot provenance in the existing interface without a layout redesign.
+- [x] Added deterministic provider/cache/fallback/cancellation tests and a Kiwix-only DFS replay proving zero Wikipedia requests and identical recorded path behavior for cached and uncached observations.
+- [x] Ran cold/warm retrieval benchmarks and bounded traversal budgets 100, 500 and 1,000; actual results, request counts, sample coverage and limitations are in PERFORMANCE.md.
+- [x] Ran formatting, lint, typecheck, all tests, end-to-end tests, production build and diff checks; results are recorded below.
+
+Measured retrieval: four of five representative titles were local (80% sample coverage). Direct Live cold averaged 2,898.466 ms/article and used 10 API requests; cold Kiwix averaged 157.067 ms/article and used zero API requests for the four local hits; warm SQLite averaged 2.519 ms/article and warm memory 0.320 ms/article, both at 100% cache-hit rate. The hybrid run avoided 8 of 10 API requests (80%). The five-title run took 24,254 ms total and its temporary SQLite database was 749,568 bytes before cleanup. Kiwix-only DFS found its recorded Ada Lovelace → Computer path after 37 visits at all three budgets, using zero Wikipedia requests; it also recorded one retrieval failure. Each traversal made 1,084 loopback Kiwix HTTP requests because candidate link identity checks are numerous. See PERFORMANCE.md for full tables and conditions.
+
+Validation: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (19 files / 133 tests), `npm run test:e2e` (6 tests), `npm run build` and `git diff --check` passed. The build retains existing Zod annotation notices and the Vite warning for a 534.06 kB minified chunk exceeding 500 kB. No commit or push was made; Module 4 was not started. Wait for owner approval.
 
 ## 11. Acceptance traceability
 

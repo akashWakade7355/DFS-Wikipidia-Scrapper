@@ -11,6 +11,8 @@ import {
 } from '@wikipath/shared';
 import { runDepthFirstSearch, type DfsResult } from '../algorithms/dfs.js';
 import { MediaWikiProvider } from '../providers/mediawiki-provider.js';
+import { KiwixPrototypeProvider } from '../providers/kiwix-prototype-provider.js';
+import { KiwixGraphProvider } from '../providers/kiwix-graph-provider.js';
 import type { GraphProvider } from '../providers/graph-provider.js';
 import {
   InMemoryRunStore,
@@ -20,6 +22,7 @@ import {
 } from './in-memory-run-store.js';
 import {
   createConfiguredMediaWikiScheduler,
+  resolveKiwixConfiguration,
   resolveMediaWikiConfiguration,
 } from './wikipedia-config.js';
 import {
@@ -45,6 +48,7 @@ export class SearchManagerError extends Error {
 export interface SearchManagerOptions {
   store?: InMemoryRunStore;
   liveEnabled?: boolean;
+  kiwixEnabled?: boolean;
   liveSettingsStatus?: 'validated' | 'provisional_unvalidated';
   createProvider?: (runId: string) => GraphProvider;
   maxSubscribersPerJob?: number;
@@ -68,10 +72,14 @@ interface ActiveRun {
 export class SearchManager {
   readonly store: InMemoryRunStore;
   private readonly liveEnabled: boolean;
+  private readonly kiwixEnabled: boolean;
+  private readonly kiwixSnapshotVersion: string | null;
+  private readonly kiwixUnavailableReason: string | null;
   private readonly liveSettingsStatus: 'validated' | 'provisional_unvalidated';
   private readonly liveOperationalLimits: OperationalLimits;
   private readonly createProvider: (runId: string) => GraphProvider;
   private readonly persistentCache: PersistentArticleCache | null;
+  private readonly kiwixPersistentCache: PersistentArticleCache | null;
   private readonly maxSubscribersPerJob: number;
   private readonly now: () => Date;
   private readonly activeRuns = new Map<string, ActiveRun>();
@@ -81,7 +89,13 @@ export class SearchManager {
   constructor(options: SearchManagerOptions = {}) {
     this.store = options.store ?? new InMemoryRunStore();
     const liveConfiguration = resolveMediaWikiConfiguration();
+    const kiwixConfiguration = resolveKiwixConfiguration();
     this.liveEnabled = options.liveEnabled ?? liveConfiguration.liveEnabled;
+    this.kiwixEnabled =
+      options.kiwixEnabled ??
+      (kiwixConfiguration.enabled && kiwixConfiguration.available);
+    this.kiwixSnapshotVersion = kiwixConfiguration.snapshotVersion;
+    this.kiwixUnavailableReason = kiwixConfiguration.unavailableReason;
     this.liveOperationalLimits = liveConfiguration.limits;
     this.liveSettingsStatus =
       options.liveSettingsStatus ??
@@ -108,14 +122,49 @@ export class SearchManager {
       }
     }
     this.persistentCache = persistentCache;
+    let kiwixPersistentCache: PersistentArticleCache | null = null;
+    if (
+      this.kiwixEnabled &&
+      this.kiwixSnapshotVersion &&
+      options.createProvider === undefined
+    ) {
+      try {
+        kiwixPersistentCache = new SqliteArticleCache({
+          databasePath: liveConfiguration.articleCachePath,
+          maxBytes: liveConfiguration.articleCacheMaxBytes,
+          ttlMs: liveConfiguration.articleCacheTtlMs,
+          source: `kiwix:${kiwixConfiguration.bookName}`,
+          sourceVersion: this.kiwixSnapshotVersion,
+        });
+      } catch {
+        process.stderr.write(
+          'Warning: Kiwix SQLite cache is unavailable; continuing with bounded in-memory Kiwix caching.\n',
+        );
+      }
+    }
+    this.kiwixPersistentCache = kiwixPersistentCache;
     this.createProvider =
       options.createProvider ??
-      ((runId) =>
-        new MediaWikiProvider({
+      ((runId) => {
+        const live = new MediaWikiProvider({
           runId,
           scheduler: liveScheduler,
           persistentCache: this.persistentCache,
-        }));
+        });
+        if (!this.kiwixEnabled || !this.kiwixSnapshotVersion) return live;
+        return new KiwixGraphProvider({
+          local: new KiwixPrototypeProvider({
+            baseUrl: kiwixConfiguration.baseUrl,
+            bookName: kiwixConfiguration.bookName,
+          }),
+          baseUrl: kiwixConfiguration.baseUrl,
+          bookName: kiwixConfiguration.bookName,
+          snapshotVersion: this.kiwixSnapshotVersion,
+          live,
+          liveEnabled: this.liveEnabled,
+          persistentCache: this.kiwixPersistentCache,
+        });
+      });
   }
 
   start(inputValue: unknown, ownerId: string): SearchRunHandle {
@@ -127,16 +176,17 @@ export class SearchManager {
         parsedInput.error.issues,
       );
     }
-    if (!this.liveEnabled) {
+    if (!this.liveEnabled && !this.kiwixEnabled) {
       throw new SearchManagerError(
         'provider_unavailable',
-        'Live Wikipedia access is disabled until an operator contact and explicit configuration are supplied',
+        this.kiwixUnavailableReason ??
+          'No article source is available. Enable a valid local Kiwix dataset or protected Live Wikipedia access.',
       );
     }
     if (this.activeLiveJobId) {
       throw new SearchManagerError(
         'active_job_exists',
-        'Another live Wikipedia run is already active',
+        'Another WikiPath search is already active',
       );
     }
 
@@ -196,10 +246,16 @@ export class SearchManager {
   getProviderConfiguration(): {
     liveEnabled: boolean;
     liveOperationalLimits: OperationalLimits;
+    kiwixEnabled: boolean;
+    kiwixSnapshotVersion: string | null;
+    kiwixUnavailableReason: string | null;
   } {
     return {
       liveEnabled: this.liveEnabled,
       liveOperationalLimits: this.liveOperationalLimits,
+      kiwixEnabled: this.kiwixEnabled,
+      kiwixSnapshotVersion: this.kiwixSnapshotVersion,
+      kiwixUnavailableReason: this.kiwixUnavailableReason,
     };
   }
 
@@ -221,6 +277,7 @@ export class SearchManager {
     }
     await Promise.allSettled(activeRuns.map((active) => active.completion));
     this.persistentCache?.close();
+    this.kiwixPersistentCache?.close();
   }
 
   get(jobId: string, ownerId: string): StoredRunSnapshot {

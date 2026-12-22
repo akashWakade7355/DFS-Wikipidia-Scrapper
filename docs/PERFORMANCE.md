@@ -1,13 +1,13 @@
-# WikiPath performance analysis and Kiwix prototype
+# WikiPath performance analysis and source-aware retrieval
 
 **Date:** 2026-12-21
-**Scope:** Owner-authorized Module 1 performance review and isolated local-data prototype. The production provider, public API, strict DFS, SSE flow and frontend were not switched to Kiwix.
+**Scope:** Owner-authorized Modules 1–3 performance review and production source-aware Kiwix integration. Strict DFS, public provider selection, SSE flow and frontend layout remain unchanged.
 
 ## Current performance profile
 
-The live path resolves article titles through MediaWiki's fixed Action API endpoint, then requests rendered article HTML and extracts eligible links with Cheerio. Title batches are capped at 50. The scheduler still allows one active live run and one request at a time, spaces requests by at least 1,000 ms, and enforces 100 requests/run, 15 seconds/request, 180 seconds/run and 5 MB/response. This request cap is an application safeguard, not a Wikimedia allowance.
+The current runtime checks bounded memory and source-scoped SQLite caches, then uses the local Kiwix dataset when explicitly enabled, followed by the existing protected Live Wikipedia provider. Kiwix identity checks use loopback HEAD requests; full HTML and ordered link extraction are fetched only for expanded articles. Live requests resolve identities through the fixed Action API endpoint and extract rendered article HTML with Cheerio. The scheduler still allows one active run and one request at a time, spaces requests by at least 1,000 ms, and enforces 100 requests/run, 15 seconds/request, 180 seconds/run and 5 MB/response. This request cap is an application safeguard, not a Wikimedia allowance.
 
-The current search profile reports title resolution, parsing, scheduler wait, network time and identity/link cache hits. Resolution includes request scheduling and network activity, so these timings overlap and must not be added. Identity entries are bounded to 1,024 items/2 MB, extracted observations to 32 items/8 MB, and the scheduler response cache to 32 entries/10 MB; all have a five-minute TTL. A repeated page retrieval in the sample below used two semantic cache hits and no Wikipedia requests.
+The search profile reports title resolution, parsing, scheduler wait, network time and identity/link cache hits, plus Kiwix local requests, cache hits and retrieval time. Resolution includes request scheduling and network activity, so these timings overlap and must not be added. Each provider's identity cache is bounded to 1,024 items/2 MB and observations to 32 items/8 MB; the Live scheduler response cache is bounded to 32 entries/10 MB. The source-aware profile distinguishes Kiwix HTTP requests from actual Wikipedia API requests.
 
 A cold per-article lookup in this standalone comparison made two actual API requests: one identity/redirect query and one rendered-page parse. A complete DFS run can resolve source/target together and batch up to 50 pending titles, so the sample's two requests per page should not be extrapolated directly to every run. At the 1,000 ms scheduler spacing, network wait and remote response time dominate the first-read wall time. The three-page sample's live parse time averaged 209 ms; the local parse time averaged 194 ms, so local parsing was not the main source of the observed speed difference.
 
@@ -122,3 +122,49 @@ The live sample is deliberately small and is not a broad performance guarantee; 
 The live run used the existing serialized, paced request scheduler and its configured safeguards. Current [MediaWiki API etiquette](https://www.mediawiki.org/wiki/API%3AEtiquette) recommends descriptive contact-bearing User-Agent values, serial requests, caching and `maxlag` for noninteractive work; the [Wikimedia Foundation API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy%3AWikimedia_Foundation_API_Usage_Guidelines/en) prohibit harmful concurrency and excessive request rates. No request protections were bypassed. The contact is configured only in ignored local `.env`; it is not recorded here.
 
 The SQLite file remains outside Git. The sample benchmark files were kept in `~/WikiPathData/database`; do not remove or overwrite the application's separate `graph.sqlite` database. Node 24's built-in `node:sqlite` remains a maintenance limitation because its documented status is **Stability 1.1 — Active Development**. No Kiwix integration or guided DFS work was started.
+
+## Module 3 — production Kiwix integration
+
+**Verified:** 2026-12-21 on `performance-optimization`. The existing ZIM was reused; no dataset was downloaded. The ignored `.env` was preserved. Kiwix was enabled only for the benchmark process and the existing `kiwix-serve` was bound to loopback on port 18179 for these checks.
+
+The runtime pipeline checks source-aware memory and SQLite caches, then the configured local Kiwix archive, then the protected Live Wikipedia provider. Kiwix identities are resolved through bounded loopback HEAD requests and observed redirects. Full HTML extraction happens for DFS-expanded articles, using the existing Cheerio link extractor and preserving original local hrefs, labels, context and link order. Kiwix and Live rows use separate SQLite source namespaces; Kiwix rows are versioned by the configured ZIM SHA-256. The UI and exact path display article identity source, link-observation source and the Kiwix snapshot when applicable.
+
+### Archive and source coverage
+
+- Dataset: `wikipedia_en_computer_nopic_2026-12.zim`, **686,145,859 bytes** (about 654 MiB), SHA-256 `20e58fa8ffbcaaaa8f4eab0a987508a034a0565602f16f2aca348879533f3bd4`.
+- The bounded five-article sample covered `Computer`, `Computer science`, `Internet` and `Ada Lovelace` locally (**4/5, 80%**). `Mount Everest` returned a Kiwix miss and used Live Wikipedia. This is sample coverage only; the computer-focused ZIM is not the entirety of Wikipedia.
+- No per-article revision identifier is available from this ZIM. Module 1 already measured material differences in live vs. ZIM link counts and ordered labels. The production adapter preserves order within each chosen observation; it does not assert that a ZIM traversal matches a current Live Wikipedia traversal.
+
+### Measured retrieval comparison
+
+| Scenario | Sample | Average / median ms per article | Wikipedia API requests | Kiwix HTTP requests | Cache hits | Hit rate |
+|---|---:|---:|---:|---:|---:|---:|
+| Module 2 cold Live baseline | 3 | 4,844.890 / 4,921.036 | 6 | 0 | 0/6 | 0% |
+| Module 3 direct cold Live baseline | 5 | 2,898.466 / 2,938.956 | 10 | 0 | 0/10 | 0% |
+| Module 3 cold Kiwix, local hits | 4 | 157.067 / 158.717 | 0 | 8 | 0/8 | 0% |
+| Module 3 warm SQLite, local hits | 4 | 2.519 / 2.064 | 0 | 0 | 8/8 | 100% |
+| Module 3 warm memory, local hits | 4 | 0.320 / 0.289 | 0 | 0 | 8/8 | 100% |
+
+The cold local retrieval average was **18.45× faster** than the matched Module 3 direct Live sample. Dividing the historical Module 2 cold average by the Module 3 Kiwix average gives **30.84×**, but those measurements used different articles and network conditions, so this is an indicative cross-module ratio rather than a controlled comparison. Warm SQLite and memory rows are provider-level lookups and become dominated by local cache/measurement overhead.
+
+For the same five titles, direct Live retrieval made 10 API requests. The hybrid cold pass made 2 API requests for the single page missing from Kiwix and **avoided 8 requests (80%)** for the four locally covered titles. Cold Kiwix used 8 local HTTP requests (one HEAD identity lookup and one full article GET for each of the four locally retrieved articles). The Live fallback made one additional Kiwix HEAD miss plus two protected API requests. The complete benchmark, including all cold and warm stages, took **24,254 ms**.
+
+The temporary benchmark database was created and removed under `~/WikiPathData/database`, without opening or modifying the application's `graph.sqlite`. Its measured size before cleanup was **749,568 bytes** and it held 4 Kiwix identities/observations plus 1 Live identity/observation. Cache records remained source-separated.
+
+### Bounded traversal results
+
+The Kiwix-only benchmark used source `Ada Lovelace`, target `Computer`, and budgets 100, 500 and 1,000. Live Wikipedia was explicitly disabled. Each run recorded `found` after 37 unique visits, with 35 exact path clicks, 3,407 extracted options, 48 options examined, one failed branch return, one retrieval failure, zero normal backtracks and zero Wikipedia API requests. Each run made 1,084 loopback Kiwix HTTP requests, mostly lightweight identity HEAD requests while pre-resolving links, and recorded 564 cache hits.
+
+| Article budget | Terminal status | Visits | Kiwix requests | Wikipedia requests | Elapsed ms |
+|---:|---|---:|---:|---:|---:|
+| 100 | found | 37 | 1,084 | 0 | 6,979 |
+| 500 | found | 37 | 1,084 | 0 | 6,187 |
+| 1,000 | found | 37 | 1,084 | 0 | 6,158 |
+
+The recorded first route was `Ada Lovelace → Ada Lovelace (microarchitecture) → Nvidia → Artificial intelligence → Artificial general intelligence → Superintelligence → Alan Turing → Turing test → General game playing → Knowledge representation and reasoning → Natural-language user interface → User interface → Interface (computing) → Software → JavaScript → Java (programming language) → Object-oriented programming → Method (computer programming) → Object (computer science) → Software development → Data modeling → Conceptual schema → Database → SQL → Declarative programming → Computer science → Computational science → Computing → ENIAC → Ballistic Research Laboratory → John von Neumann → Klára Dán von Neumann → MANIAC I → Von Neumann architecture → Stored-program computer → Computer`. This route is the recorded DFS result from this ZIM snapshot, not a claim about the current live graph. The single retrieval failure remained truthfully counted; it did not prevent the separately recorded `found` result.
+
+### Verification and limitations
+
+Deterministic tests verify Kiwix-only retrieval with no Wikipedia requests, Live fallback for an archive miss, separate Kiwix/Live SQLite namespaces, Kiwix redirect evidence, cancellation without late fallback, bounded cache hits after provider restart, and identical cached/uncached DFS visit order, backtracking and exact path. End-to-end checks verify source labels in the existing interface. All Live benchmark requests used the configured scheduler, User-Agent, serial pacing, timeout, retry, request cap and response-size limit.
+
+Kiwix remains explicitly configured rather than enabled by default: the local server must be started against the configured ZIM, and the dataset covers only a subset of English Wikipedia. Local sources can produce different DFS routes because ZIM article observations can differ from current Live Wikipedia. The traversal sample also shows that Kiwix HTTP identity requests can substantially exceed unique article visits because DFS pre-resolves candidate links; HEAD requests avoid transferring full article bodies for those candidates. No route is shown as found unless the recorded traversal reaches it. Module 4 is not started, and no commit or push was made.
