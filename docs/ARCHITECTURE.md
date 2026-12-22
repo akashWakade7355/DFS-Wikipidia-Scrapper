@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Document | ARCHITECTURE.md |
-| Version | 1.4 |
-| Status | Module 4 Guided DFS implemented and benchmarked |
-| Requirements baseline | PRD.md v1.4 |
+| Version | 1.5 |
+| Status | Module 5 final integration validated; local-only readiness |
+| Requirements baseline | PRD.md v1.5 |
 | Scope | P0 source-to-destination Strict DFS and Guided DFS |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
 
@@ -380,3 +380,15 @@ The lightweight score uses already observed metadata:
 The result retains every extracted option with its original position and carries score components, canonical-match/exact-title evidence and guided rank. Considered events expose original order and guided order separately. Relevance data is evidence for prioritization only; unresolved titles are still subject to existing lazy resolution, failure, timeout, cancellation and API limits. No score establishes an edge or route. No external AI service or model is used. Token overlap and character bigrams are weak proxies for semantic relevance, are language-specific, can be misled by ambiguous titles and may rank a dead end first. Scores are not probabilities and are not calibrated relevance values across unrelated searches.
 
 Guided scoring does not change source/snapshot isolation. The score inputs and every chosen path edge refer to the exact source observation already selected by the existing memory → SQLite → Kiwix → protected Live pipeline. Cache hits cannot combine Kiwix and Live link lists. Path reconstruction still validates the canonical target against the observed candidate identity and uses the original hyperlink evidence.
+
+## 15. Owner-approved Module 5 operational validation
+
+The final integration review retained the existing memory → source/snapshot-scoped SQLite → optional local Kiwix → protected Live fallback. No provider hierarchy, DFS contract, frontend layout or request protection was changed. Both public start commands are `npm run dev` for Vite plus Express and `npm run build && npm start` for the same-origin production build; the verified default bind is loopback. Kiwix remains optional and uses the existing external ZIM only.
+
+- Kiwix unavailable, absent ZIM pages, local extraction failures, cache initialization/read/write failures and Live request failures are treated as retrieval failures or incomplete results; they do not establish that a destination is unreachable. Confirmed missing Kiwix identities can be negatively cached within the existing TTL. Cancellation and one-active-live-run protections remain in force.
+- Live request limits remain 100 requests per run, one in flight, at least 1,000 ms between requests, 15 seconds per request, 180 seconds per run and 5 MB per response. A final real-world benchmark applied a more conservative eight-request cap to each run. Request caps are safeguards rather than recommended crawl quotas.
+- SQLite stays outside Git, defaults to a 1 GiB cap and 24-hour TTL, and stops writes at its cap or before consuming the 25 GiB free-space reserve. A corrupt/unavailable cache disables persistence while bounded memory caching remains available. No automatic database cleanup or compaction was added.
+- Dataset and runtime validation do not authorize public deployment. The app has been smoke-tested as a built local loopback app; remote hosting would require a separately approved architecture for authentication, abuse controls, monitoring and applicable data-access/licensing review.
+- The Vite build still emits its existing two dependency annotation notices and a 536.49 kB minified JavaScript chunk warning (167.37 kB gzip). No manual chunk split was applied because it would not reduce total shipped JavaScript and no measured benefit was established.
+
+The exact pair outcomes, source coverage and observed path evidence are in [PERFORMANCE.md](PERFORMANCE.md); full reliability and final verification evidence is in [TASKS.md](TASKS.md) and [MEMORY.md](MEMORY.md).

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { FixtureProvider } from '../src/providers/fixture-provider.js';
 import { backtrackingFixture } from '../src/providers/fixtures.js';
@@ -31,6 +34,25 @@ function delayedLiveProvider(
 }
 
 describe('SearchManager', () => {
+  it('starts when the configured SQLite file is corrupt and disables persistence', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'wikipath-corrupt-cache-'));
+    const databasePath = join(directory, 'corrupt.sqlite');
+    writeFileSync(databasePath, 'not a SQLite database');
+    vi.stubEnv('WIKIPATH_WIKIMEDIA_LIVE', 'true');
+    vi.stubEnv('WIKIPATH_WIKIMEDIA_CONTACT', 'owner@example.org');
+    vi.stubEnv('WIKIPATH_ARTICLE_CACHE_DB_PATH', databasePath);
+    vi.stubEnv('WIKIPATH_KIWIX_ENABLED', 'false');
+    const manager = new SearchManager();
+    try {
+      expect(manager.getProviderConfiguration().liveEnabled).toBe(true);
+      expect(manager.getArticleCacheStats()).toBeNull();
+    } finally {
+      await manager.close();
+      vi.unstubAllEnvs();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('records the explicitly selected Guided DFS mode on the job', async () => {
     const manager = createFixtureSearchManager();
     const handle = manager.start(

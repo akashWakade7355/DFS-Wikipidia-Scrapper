@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | RULES.md |
-| Version | 1.1 |
-| Status | Approved baseline with owner-authorized Module 4 amendment |
-| Product baseline | PRD.md v1.4 |
-| Architecture baseline | ARCHITECTURE.md v1.4 |
-| Design baseline | DESIGN.md v1.2 |
+| Version | 1.2 |
+| Status | Approved baseline with owner-authorized Modules 4–5 amendments |
+| Product baseline | PRD.md v1.5 |
+| Architecture baseline | ARCHITECTURE.md v1.5 |
+| Design baseline | DESIGN.md v1.3 |
 | Applies to | All human and AI-assisted MVP development |
 
 ## 1. Purpose
@@ -198,3 +198,7 @@ This is the approved development rules baseline, with the Module 4 amendment bel
 - Search results MUST preserve exact observed hyperlink evidence and source/snapshot provenance. Guided exploration order is separate from DOM order.
 - Do not raise or bypass Wikimedia caps, pacing, serialization, cancellation or timeout controls to meet benchmark targets. Do not download another dataset without owner approval.
 - Tests MUST prove strict regression and guided priority, determinism, backtracking, cycles, misleading scores, unreachable destinations, exact path and source provenance. Frontend tests MUST exercise both modes.
+
+## 15. Owner-approved Module 5 completion rules
+
+Module 5 final verification followed the existing evidence and safety rules without relaxing them. Its live sample used canonical article identities, matching cold caches, a 100-article traversal budget, an eight-request-per-run cap and the existing serial Wikimedia scheduler. A terminal incomplete or limit-reached result is not an unreachable claim. A Found path is accepted only after each transition is checked against its recorded option, original hyperlink evidence and source observation provenance. Automated reliability tests remain deterministic; live results are documented as a bounded snapshot, not a universal guarantee. Public deployment, main-branch merge and future modules remain separately approval-gated.

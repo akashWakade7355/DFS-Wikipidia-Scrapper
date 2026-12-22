@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Document | DESIGN.md |
-| Version | 1.2 |
-| Status | Module 4 Guided DFS interface implemented |
-| Requirements baseline | PRD.md v1.4 |
-| Technical baseline | ARCHITECTURE.md v1.4 |
+| Version | 1.3 |
+| Status | Module 5 final UI verification passed; design preserved |
+| Requirements baseline | PRD.md v1.5 |
+| Technical baseline | ARCHITECTURE.md v1.5 |
 | Scope | MVP: Strict or Guided source-to-destination DFS Path Finder |
 | Visual direction | Adaptive light/dark, graph-first technical workspace with vertical results and event-driven traversal animation |
 
@@ -399,3 +399,7 @@ This is the approved version 1.0 design baseline. The implementation must preser
 The existing search form has a compact traversal-mode selector with **Strict DFS** selected by default and **Guided DFS** as the second option. The helper text says that guided mode prioritizes relevant observed links, remains depth-first and does not guarantee the shortest path. The selector does not alter the established responsive form layout or result arrangement.
 
 In Guided mode the existing article option inspector retains original hyperlink order and displays each candidate's guided priority rank, numeric score and available reasons (canonical destination match, exact title/label, title similarity, keyword overlap, label similarity and local context overlap). A guided rank is distinct from DOM `orderIndex`; no low-score option is hidden. Strict mode communicates original-order traversal and does not show fabricated relevance evidence. The selected mode is visible in run results and uses the existing accessible labels, adaptive theme and responsive behavior.
+
+## 16. Module 5 final UI verification
+
+The existing design was kept unchanged through final integration. Playwright verified Strict and Guided mode, actual fixture-backed progress/tree/path rendering, guided priority explanation, light/dark theme adaptation, mobile layout and reduced-motion behavior, truthful zero-click and budget-limited outcomes, cancellation with retained partial results, and starting a new search after cancellation. Rendered source and snapshot labels remain driven by recorded article/link provenance; the live benchmark additionally verified that all five Guided-found paths matched their corresponding stored hyperlink options and source snapshot records. No source selector, unrelated UI control or second frontend traversal was added.

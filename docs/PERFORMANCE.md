@@ -279,4 +279,75 @@ Exact canonical identity and title/label evidence were useful for these sampled 
 
 The tested ZIM is computer-focused and does not include all Wikipedia. Four of seven pairs had unavailable local input coverage. Hybrid searches combine source-aware observations only through the existing isolated source/snapshot pipeline; measured runs used the protected Live fallback where needed. Live article identity or links can change between runs. Peak RSS was measured per isolated search process: maxima were lower for Guided in this sample, but these values are not a long-duration production memory guarantee. Existing bounded cache, run-store and SQLite limits remain unchanged. Browser rendering latency was not included in search duration.
 
-Module 4 adds tests while retaining the preexisting deterministic fixture suite. Final verification passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (20 files / 150 tests), `npm run test:e2e` (7 tests), `npm run build`, and `git diff --check`. The initial sandboxed unit attempt could not bind localhost (`EPERM`); the same suite passed with localhost socket access. Production build emitted two third-party Zod annotation notices and the Vite >500 kB warning (536.49 kB minified). This module is implemented on `performance-optimization`; it is not committed or merged. Stop here pending owner approval before final integration, deployment or a `main` merge.
+Module 4 adds tests while retaining the preexisting deterministic fixture suite. Its test counts and branch state are historical; final Module 5 verification is below.
+
+## Module 5 — final integration and real-world validation (2026-12-22)
+
+### Method
+
+Canonical Live Wikipedia IDs were resolved before traversal for eight source/destination pairs. Each comparison used identical source mode, a fresh temporary SQLite file and fresh provider process (cold application cache), a 100-article budget, and the same **8 Wikipedia API requests per run** cap. The existing global serial scheduler remained active at 1,000 ms minimum spacing, with the normal 15 s request timeout, 180 s run cap, bounded response size, retry policy and cancellation. The 32 matrix scenarios ran sequentially against the same existing computer-focused ZIM snapshot. No warm-cache scenario was added to this final matrix; Module 4 contains the separate cold, SQLite-warm and memory-warm comparisons.
+
+The main matrix took **173.315 seconds**. The five Guided-found hybrid routes were re-run separately in **31.908 seconds** and checked against each stored option ID, canonical target page ID, exact observed label and href, plus the source article's source/snapshot fields. All five checks passed. OS disk caches were not cleared; “cold” here refers to fresh process, provider caches and benchmark SQLite files.
+
+Canonical identities used in the checks:
+
+| Source | Canonical ID | Destination | Canonical ID |
+|---|---:|---|---:|
+| Film | 21555729 | Marvel Comics | 20966 |
+| India | 14533 | Artificial intelligence | 1164 |
+| Albert Einstein | 736 | Computer science | 5323 |
+| Mathematics | 18831 | Algorithm | 775 |
+| Python (programming language) | 23862 | Machine learning | 233488 |
+| Cricket | 25675557 | Physics | 22939 |
+| Sahara | 325363 | Cryptography | 18934432 |
+| Mona Lisa | 70889 | Graph theory | 12401 |
+
+Sahara → Cryptography and Mona Lisa → Graph theory were additional pairs not used in scoring development. The observed source pages had 505 and 247 eligible options respectively, with no direct hyperlink to the canonical destination. Absence of a direct edge does not show whether an indirect route exists.
+
+### Hybrid results by pair
+
+Each request entry below is **Wikipedia API / Kiwix HTTP**. `Incomplete` means the run stopped at the per-run API cap after one retrieval failure; it does not mean the graph is exhausted or no route exists. Python Strict visited 100 pages and hit the article budget without finding the target.
+
+| Pair | Strict: outcome, time, visits, clicks, API/Kiwix | Guided: outcome, time, visits, clicks, API/Kiwix |
+|---|---|---|---|
+| Film → Marvel Comics | Incomplete, 9.96 s, 4, —, 8/6 | Found, 5.45 s, 3, 2, 4/3 |
+| India → Artificial intelligence | Incomplete, 9.98 s, 4, —, 8/6 | Found, 3.64 s, 2, 1, 2/2 |
+| Albert Einstein → Computer science | Incomplete, 9.26 s, 4, —, 8/6 | Found, 10.98 s, 5, 4, 8/5 |
+| Mathematics → Algorithm | Incomplete, 10.44 s, 4, —, 8/6 | Found, 3.13 s, 2, 1, 2/2 |
+| Python → Machine learning | Limit reached, 6.87 s, 100, —, 0/215 | Found, 0.37 s, 4, 3, 0/7 |
+| Cricket → Physics | Incomplete, 8.95 s, 4, —, 8/6 | Incomplete, 10.41 s, 4, —, 8/6 |
+| Sahara → Cryptography | Incomplete, 11.34 s, 4, —, 8/6 | Incomplete, 9.25 s, 4, —, 8/6 |
+| Mona Lisa → Graph theory | Incomplete, 9.19 s, 4, —, 8/6 | Incomplete, 10.57 s, 4, —, 8/6 |
+
+### Aggregate comparison
+
+| Source | Mode | Found | Mean / median duration | Visited articles | Backtracks | Kiwix requests | Wikipedia API requests | Cache hit rate | Mean score time | Max isolated RSS |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Hybrid | Strict | 0/8 | 9.50 / 9.61 s | 128 | 0 | 257 | 56 | 2.9% | 0 ms | 566.1 MiB |
+| Hybrid | Guided | 5/8 | 6.72 / 7.35 s | 28 | 0 | 37 | 40 | 1.9% | 16.3 ms | 340.4 MiB |
+| Kiwix-only | Strict | 0/8 | 0.95 / 0.03 s | 100 | 0 | 229 | 0 | 2.9% | 0 ms | 566.6 MiB |
+| Kiwix-only | Guided | 1/8 | 0.07 / 0.02 s | 4 | 0 | 21 | 0 | 0.8% | 1.1 ms | 300.5 MiB |
+
+In this bounded hybrid cold sample, Guided's mean search time was **29.2% lower** (about **1.41× faster**) and median was **23.5% lower**. It used **85.6% fewer Kiwix requests** (257 → 37) and **28.6% fewer Wikipedia API requests** (56 → 40), and found five sampled routes where Strict found none. The average Guided scoring time (16.3 ms) was small beside its 6.72 s mean wall time. Search completion and request count are coupled: a run that finds a destination earlier can stop before spending its full API allowance. These results do not establish that Guided will improve arbitrary searches.
+
+For Kiwix-only, both inputs were locally resolvable for **1/8 pairs**. Guided found Python → Machine learning after four visits with three clicks; Strict reached the 100-article limit after 100 visits. The other seven pairs were incomplete before DFS entered a page because one or both requested input identities were unavailable locally. Kiwix-only's 0.95 s Strict mean is dominated by the one 100-page run; the 0.03 s median reflects the seven fast input-resolution failures.
+
+### Verified path evidence
+
+| Guided-found pair | Recorded route and actual observed link labels |
+|---|---|
+| Film → Marvel Comics | Film —“comic book”→ Comic book —“Marvel Comics”→ Marvel Comics |
+| India → Artificial intelligence | India —“artificial intelligence”→ Artificial intelligence |
+| Albert Einstein → Computer science | Albert Einstein —“philosophy of science”→ Philosophy of science —“non-science”→ Non-science —“history of science”→ History of science —“computer science”→ Computer science |
+| Mathematics → Algorithm | Mathematics —“Algorithms”→ Algorithm |
+| Python → Machine learning | Python (programming language) —“Horovod”→ Horovod (machine learning) —“Comparison of deep learning software”→ Comparison of deep learning software —“machine learning”→ Machine learning |
+
+Each route edge was independently matched to its stored option ID, target page identity, exact original href and label. The Film, India, Einstein and Mathematics observations were Live Wikipedia. All three Python route edges came from the Kiwix snapshot `sha256:20e58fa8ffbcaaaa8f4eab0a987508a034a0565602f16f2aca348879533f3bd4`. The local computer-focused archive is not full Wikipedia; source and destination identities can be available even when some intermediate branches are not.
+
+### Reliability and readiness
+
+The existing deterministic tests cover Kiwix service failure and local misses, malformed/extraction failures, Live request failures and retry/cap behavior, SQLite read/write/initialization failure, invalid URLs, one active run, cancellation, identical source/destination and source/snapshot reporting. A new test starts SearchManager with a corrupt SQLite file and confirms bounded in-memory operation remains available. The E2E suite now also cancels a run, returns to the form, starts a new run and finds a path. A built local app was started with `npm start` on loopback with both providers disabled; `/api/health` returned `ok` and `/` returned HTTP 200. The production smoke did not call Wikipedia.
+
+Final checks passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 151 tests**), `npm run test:e2e` (**7 tests**), `npm run build`, and `git diff --check`. The production bundle remains **536.49 kB minified / 167.37 kB gzip**, above Vite's 500 kB warning threshold. No chunking change was made: a manual split would not reduce total JavaScript transferred and no measured benefit was available. Two upstream Zod comment-annotation notices remain. Cache default/maximum, 24-hour TTL, external DB location and 25 GiB free-space guard remain unchanged; no automated cache cleanup was added.
+
+This is the final Module 5 result, not deployment approval. The verified production shape is local loopback only. Module 4 is pushed as `2d9cbef` on `performance-optimization`; Module 5 changes remain uncommitted on that branch. No work was merged into `main`, and no new dataset was downloaded.

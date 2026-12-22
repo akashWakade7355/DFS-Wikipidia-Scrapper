@@ -4,17 +4,39 @@ A local-first educational English Wikipedia graph explorer using Strict DFS or G
 
 ## Requirements
 
-- Node.js 24.x
-- npm 11.x
+- Node.js 24.x and npm 11.x (see the [official Node.js downloads](https://nodejs.org/en/download)).
+- A checkout with the committed `package-lock.json`.
+- Optional: the existing English Wikipedia ZIM archive and `kiwix-serve`, stored outside this repository.
 
 ## Setup
 
+From the repository root, install the locked dependencies. If there is no `.env`, copy the sample; keep an existing local `.env` and set only the values you need:
+
 ```sh
 npm ci
+test -f .env || cp .env.example .env
 npm run dev
 ```
 
-If you do not already have a root `.env`, copy `.env.example` to `.env`; preserve an existing local `.env`. Open the application at **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to the API. The form offers Strict DFS (default) and Guided DFS traversal modes. Both URL fields start empty and require an explicit Start search action.
+Open **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to it. The form offers Strict DFS (default) and Guided DFS. Both URL fields start empty and require an explicit Start search action.
+
+### Environment configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Local API bind address. Keep loopback for this MVP. |
+| `PORT` | `3001` | API and built-app port. |
+| `WIKIPATH_WIKIMEDIA_LIVE` | `false` | Enables protected Live Wikipedia retrieval when set to `true`. |
+| `WIKIPATH_WIKIMEDIA_CONTACT` | empty | Required email/contact for the descriptive Wikimedia User-Agent when Live is enabled. Keep the real value in ignored `.env`; never commit it. |
+| `WIKIPATH_ARTICLE_CACHE_DB_PATH` | `~/WikiPathData/database/graph.sqlite` | External SQLite article cache location. |
+| `WIKIPATH_ARTICLE_CACHE_MAX_BYTES` | `1073741824` | SQLite cache size ceiling (1 GiB). |
+| `WIKIPATH_ARTICLE_CACHE_TTL_MS` | `86400000` | Cache freshness period (24 hours). |
+| `WIKIPATH_KIWIX_ENABLED` | `false` | Enables the local archive stage when set to `true`. |
+| `WIKIPATH_KIWIX_BASE_URL` | `http://127.0.0.1:8179` | Loopback-only Kiwix service address. |
+| `WIKIPATH_KIWIX_BOOK_NAME` | `wikipedia_en_computer_nopic_2026-12` | Kiwix book name served by `kiwix-serve`. |
+| `WIKIPATH_KIWIX_ZIM_PATH` | `~/WikiPathData/zim/wikipedia_en_computer_nopic_2026-12.zim` | Existing ZIM archive path outside Git. |
+
+The provider pipeline is memory cache → source-scoped SQLite cache → Kiwix when enabled → protected Live Wikipedia fallback when enabled. Live requests remain disabled unless explicitly enabled with a contact address. Kiwix alone can be used without internet; an unavailable Kiwix service or missing local page falls back to Live only if Live is enabled. Restart the backend after configuration changes. API limits are enforced in code and are not environment switches.
 
 To serve the built frontend and API from one Express origin on loopback:
 
@@ -55,7 +77,7 @@ The cache stops writing when its budget is reached or when a write would leave l
 
 Wikimedia requires an identifying User-Agent, considerate serial API use, obedience to throttling and applicable content-license terms. Reusing Wikimedia material may have per-page attribution/license requirements; WikiPath keeps local traversal evidence and links to source articles rather than offering a content export. Review the [Wikimedia API Usage Guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines/en), [MediaWiki API etiquette](https://www.mediawiki.org/wiki/API:Etiquette), and [Wikimedia API access policy](https://www.mediawiki.org/wiki/Wikimedia_APIs/Access_policy) before changing access or reuse behavior. Keep live searches user-initiated and small; use a suitable approved data source for scale.
 
-## Final verification (2026-12-20)
+## Core local release verification (2026-12-20)
 
 - `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`, `npm run build`, and `git diff --check` passed. Unit/API: 16 files, 93 tests. Playwright: 5 browser journeys, including cancellation, true backtrack history, exact path, budget-limited search, responsive layout, contrast and reduced motion.
 - The deterministic 100,000-article deep chain found the target at depth 99,999 with 99,999 exact clicks in 2.26 seconds. The measured process RSS increase was 448.7 MiB for the fully materialized algorithm result (300,000 events). The UI layout test received a synthetic 100,000-node list and laid out only the 100-node canvas window in 37 ms. A 10,000-option root stored 3,106,769 bytes and returned the configured 200-option page under the 8 MB per-run cap. Stress tests used no live network.
@@ -67,6 +89,14 @@ Wikimedia requires an identifying User-Agent, considerate serial API use, obedie
 On 2026-12-20, `npm audit` reported four moderate advisories in the Cheerio → `cheerio-select` → `css-select` → `css-what` chain and one low `esbuild` advisory; there were no high or critical findings. The `css-what` advisories concern untrusted selector parse/serialization input. WikiPath uses fixed selectors and does not pass user-controlled selectors or serialized selector output into CSS. npm's suggested Cheerio remediation is a major downgrade to 0.22.0, so no compatibility-breaking change was applied. The `esbuild` notice is for its Windows development server; release serving uses Express, and this verification ran on macOS. Recheck these advisories before Windows development or dependency upgrades: [css-what advisories](https://github.com/advisories/GHSA-4x64-245j-54h4), [parser stack overflow](https://github.com/advisories/GHSA-2xp8-p559-r942), [serializer stack overflow](https://github.com/advisories/GHSA-9j36-46c5-8qff), [esbuild advisory](https://github.com/advisories/GHSA-g7r4-m6w7-qqqr).
 
 The production JavaScript bundle is 530.45 kB minified (165.86 kB gzip), above Vite's 500 kB warning threshold. The local MVP remains usable; no code-splitting or dependency change was made solely to silence the warning. Vite also reports two third-party Zod annotation notices and removes those comments from the bundle.
+
+## Final integration verification (2026-12-22)
+
+- `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 151 tests**), `npm run test:e2e` (**7 Playwright tests**), `npm run build`, and `git diff --check` passed.
+- The eight-pair cold-cache comparison used both traversal modes, Kiwix-only and hybrid retrieval, 100-article budgets and an eight-API-request cap. Guided found 5/8 hybrid sample routes and Strict 0/8; the local-only archive resolved both inputs for 1/8 pairs. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for per-pair outcomes, canonical IDs, request counts and independently verified path evidence. These are bounded results from one current Wikipedia observation and one computer-focused ZIM.
+- The documented built-app command (`npm start`) was smoke-tested on loopback with both providers disabled; `/api/health` returned `ok` and the homepage returned HTTP 200. Live retrieval was not part of this production-start smoke test.
+- The bundle remains 536.49 kB minified (167.37 kB gzip). No chunking was applied because it would not reduce total JavaScript and no measured benefit justified added complexity. Two upstream Zod annotation notices remain. The app is ready for local use; public deployment is not verified or approved.
+- Module 4 is pushed to `performance-optimization` at `2d9cbef`. Module 5 changes are on that branch but uncommitted. No merge or deployment was made.
 
 ## Quality checks
 
@@ -82,7 +112,9 @@ Browser tests use Playwright. Install its Chromium runtime once with `npm run te
 
 ## Kiwix setup
 
-The existing ZIM, SQLite database and native Kiwix tools must stay outside the repository. Set `WIKIPATH_KIWIX_ENABLED=true`, `WIKIPATH_KIWIX_BASE_URL`, `WIKIPATH_KIWIX_BOOK_NAME` and `WIKIPATH_KIWIX_ZIM_PATH` in the ignored root `.env`. The backend verifies the dataset file and uses its SHA-256 as the snapshot version. Start `kiwix-serve` on loopback with the same ZIM and book name, for example:
+Kiwix is optional and disabled by default. Install the platform-matched `kiwix-serve` executable from the [official Kiwix tools releases](https://github.com/kiwix/kiwix-tools/releases); keep the executable and ZIM under a user-owned data directory such as `~/WikiPathData/metadata/kiwix-tools` and `~/WikiPathData/zim`. Do not put either in the repository. This setup uses the existing computer-focused ZIM and does not require downloading a dataset. Its content is not all of Wikipedia.
+
+Set `WIKIPATH_KIWIX_ENABLED=true`, `WIKIPATH_KIWIX_BASE_URL`, `WIKIPATH_KIWIX_BOOK_NAME` and `WIKIPATH_KIWIX_ZIM_PATH` in the ignored root `.env`. The backend checks the ZIM file and uses its SHA-256 as the snapshot version. Start `kiwix-serve` on loopback in one terminal, with the same archive and book name:
 
 ```sh
 "$HOME/WikiPathData/metadata/kiwix-tools/kiwix-serve" \
@@ -91,6 +123,10 @@ The existing ZIM, SQLite database and native Kiwix tools must stay outside the r
 ```
 
 Restart the backend after changing the environment. Kiwix coverage depends on the installed archive; this computer-focused dataset is not all of Wikipedia. The provider uses local HEAD requests for link identity checks and downloads/extracts full HTML only when DFS visits an article. It preserves ordered link evidence from the selected source, but the ZIM's observations can differ from current Live Wikipedia revisions and link ordering. Source and snapshot labels make that provenance visible.
+
+## Deployment requirements
+
+The verified deployment shape is a local, single-user process bound to loopback. For a production-mode local run, build and start the same-origin Express app with `npm run build && npm start`, then open `http://127.0.0.1:3001`. Keep `.env`, SQLite files and sidecars, ZIM archives, and Kiwix tools outside Git. The cache write policy stops before its configured limit or when a write would leave less than 25 GiB free; clearing the database is a manual operation documented above. Public hosting is not an approved or verified deployment target: it needs separate authentication, abuse/rate controls, operational monitoring, Wikimedia policy/licensing review and owner approval.
 
 See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured Module 2, Module 3, Module 3.1 and Module 4 results, archive size/hash, bounded traversal results and limitations. All live benchmarks use the configured Wikimedia scheduler and its existing request safeguards.
 

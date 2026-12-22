@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.6 |
-| Status | M7 and Modules 1–4 implemented and verified |
+| Version | 1.7 |
+| Status | M7 and Modules 1–5 implemented and verified |
 | Scope | P0 English Wikipedia source-to-destination Strict DFS and Guided DFS |
-| Baselines | PRD.md v1.4; ARCHITECTURE.md v1.4; DESIGN.md v1.2; RULES.md v1.1 |
+| Baselines | PRD.md v1.5; ARCHITECTURE.md v1.5; DESIGN.md v1.3; RULES.md v1.2 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 core tasks and Modules 1–4 complete |
-| Current milestone | Module 4 complete; stop before final integration/deployment/main merge |
-| Start authorization | GRANTED — T01–T30 and post-release Modules 1–4; no authorization to merge to main or deploy |
+| Current implementation progress | 30/30 core tasks and Modules 1–5 complete |
+| Current milestone | Module 5 complete; wait before main merge or deployment |
+| Start authorization | GRANTED — T01–T30 and post-release Modules 1–5; no authorization to merge to main or deploy |
 
 ## 1. Purpose and execution policy
 
@@ -418,7 +418,7 @@ This is the approved version 1.0 roadmap baseline. The approved choices do not c
 
 ## 15. Post-release Module 4 — Guided DFS (complete, 2026-12-22)
 
-Owner authorization: implement Guided DFS while preserving strict mode, the retrieval hierarchy, request safeguards, source provenance and frontend layout. Module 3.1 was already committed and pushed as `fb80b0c` on `performance-optimization`. Module 4 remains uncommitted on that branch and is not merged to `main`.
+Owner authorization: implement Guided DFS while preserving strict mode, the retrieval hierarchy, request safeguards, source provenance and frontend layout. Module 3.1 was already committed and pushed as `fb80b0c` on `performance-optimization`. After Module 4 approval, Module 4 was committed and pushed as `2d9cbef` on this branch; neither was merged to `main`.
 
 - [x] Shared contracts accept `strict` and `guided`; omission defaults to strict, and job results record the mode.
 - [x] Strict mode retains original option order. Guided mode uses an additional per-frame index order, stable score ordering and original-order ties. Original link records and `orderIndex` remain unchanged.
@@ -430,6 +430,22 @@ Owner authorization: implement Guided DFS while preserving strict mode, the retr
 
 The complete measured results, outcomes, rates, memory and limitations are in PERFORMANCE.md. Summary: Kiwix-only cold request count 2,709 → 63 (97.7% lower), summed search duration 82.89 → 2.70 seconds (30.7× lower), and found scenarios 7/21 → 9/21. In hybrid cold runs, local requests were 1,682 → 66 (96.1% lower), Wikipedia API requests 80 → 30 (62.5% lower), summed search duration 151.59 → 47.97 seconds (3.16× lower), and Found outcomes 0/21 → 21/21. In SQLite-warm hybrid runs Guided made zero local/API requests, versus Strict's 40 local and 80 API requests; only Guided found the destination in all 21 runs. In memory-warm hybrid runs both modes made zero provider requests, with Guided finding 21/21 and Strict 0/21. These are bounded observations from one computer-focused ZIM and live Wikipedia snapshot; they do not establish general success rates.
 
-Module 4 is complete. Next action: present the evidence and stop for owner approval before final integration, deployment or merging to `main`.
+Final verification at the Module 4 checkpoint passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 150 tests**), `npm run test:e2e` (**7 tests**), `npm run build` and `git diff --check`. The first sandboxed unit run failed only because localhost binding returned `EPERM`; with local fixture-server socket access it passed. Production build emitted the existing third-party Zod annotation notices and a Vite chunk-size warning (536.49 kB minified). The branch was then at `fb80b0c` with Module 4 changes uncommitted. The owner subsequently requested Module 4 be committed and pushed as `2d9cbef`; it was not merged to `main`.
 
-Final verification passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 150 tests**), `npm run test:e2e` (**7 tests**), `npm run build` and `git diff --check`. The first sandboxed unit run failed only because localhost binding returned `EPERM`; with local fixture-server socket access it passed. Production build emitted the existing third-party Zod annotation notices and a Vite chunk-size warning (536.49 kB minified). The branch is `performance-optimization`, still tracks `origin/performance-optimization` at `fb80b0c`, and has only uncommitted Module 4 changes. No commit, push, merge or deployment was made for Module 4.
+## 16. Post-release Module 5 — final integration and production readiness (complete, 2026-12-22)
+
+Owner authorization: validate the completed Strict and Guided DFS implementation, source-aware retrieval and local production start. The work remained on `performance-optimization`; Module 4 was verified at `2d9cbef` on origin. No merge or deployment was performed, and no dataset was downloaded.
+
+- [x] Read current requirements and inspect existing source and tests before edits. Preserve the existing `.env`, external ZIM and database. Add `.zim` and related archive names to Git ignore; test that a corrupt configured SQLite file disables persistence without preventing SearchManager startup. Extend the cancellation E2E journey to cancel and start a fresh search.
+- [x] Resolve canonical Live Wikipedia identities before the sample: Film 21555729 → Marvel Comics 20966; India 14533 → Artificial intelligence 1164; Albert Einstein 736 → Computer science 5323; Mathematics 18831 → Algorithm 775; Python (programming language) 23862 → Machine learning 233488; Cricket 25675557 → Physics 22939; Sahara 325363 → Cryptography 18934432; Mona Lisa 70889 → Graph theory 12401.
+- [x] Verify two additional challenging sources had no direct title-target hyperlink in their recorded source options: Sahara (505 options) → Cryptography and Mona Lisa (247 options) → Graph theory. These were bounded, snapshot-specific observations.
+- [x] Run 32 isolated cold-cache scenarios across the eight pairs, Strict/Guided DFS, Kiwix-only/hybrid sources, 100-article budget and an eight-Wikipedia-request cap per run. The existing 1,000 ms scheduler interval, timeout, retries, cancellation, response cap and source separation remained active. Record full outcomes and metrics in PERFORMANCE.md.
+- [x] Re-run the five Guided-found hybrid paths and verify every edge against the recorded option ID, canonical target, exact label/href and article-level source/snapshot. All five checks passed. Routes: Film → Comic book → Marvel Comics (2 clicks); India → Artificial intelligence (1); Albert Einstein → Philosophy of science → Non-science → History of science → Computer science (4); Mathematics → Algorithm (1); Python programming language → Horovod → Comparison of deep learning software → Machine learning (3, from Kiwix snapshot). These are the actual observed routes for these runs, not universal routes.
+- [x] Verify resilience in tests: unavailable Kiwix and missing pages; corrupt or unavailable extraction; Live failures/retries and request-cap handling; SQLite read/write/initialization failures; cancellation and restart; active-run guard; invalid URLs; same source/destination; truthful incomplete and limit outcomes; source/snapshot evidence.
+- [x] Preserve and verify the existing UI: both traversal modes, theme adaptation, live progress, tree, backtracking, candidate inspector, exact path, source labels/snapshot, responsive layout, cancellation and restart. No frontend redesign.
+- [x] Document complete npm setup, environment variables, Live/Kiwix configuration, official Kiwix tools installation location, external data exclusions and local production startup. Verify a built app launched with `npm start` at loopback using Live/Kiwix-disabled overrides; `/api/health` returned `ok` and `/` returned HTTP 200.
+- [x] Final checks: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 151 tests**), `npm run test:e2e` (**7 tests**), `npm run build` and `git diff --check` all passed. Build warning remains: 536.49 kB minified / 167.37 kB gzip. No split was made because it would not reduce shipped JavaScript and no measured benefit was established.
+
+The bounded hybrid sample found 5/8 routes with Guided and 0/8 with Strict; all Strict outcomes were incomplete except Python → Machine learning, which reached its 100-article limit. Kiwix-only resolved both pair inputs for 1/8 sample pairs; Guided found that Python → Machine learning route, while Strict reached the limit. In the paired cold hybrid aggregate, Guided reduced mean duration from 9.50 s to 6.72 s, Kiwix requests from 257 to 37 (85.6%), and Wikipedia API requests from 56 to 40 (28.6%), while scoring averaged 16.3 ms per run. The observed 5/8 result is a small current-Wikipedia sample and does not generalize. Three Guided hybrid pairs and seven Kiwix-only pairs remained incomplete; incomplete is not global unreachability. See PERFORMANCE.md for every pair and the source coverage caveats.
+
+The production readiness recommendation is **local-only**. Public deployment and merging to `main` still need explicit owner approval. Module 5 changes are uncommitted on `performance-optimization`; the branch tip remains the pushed Module 4 commit `2d9cbef`.

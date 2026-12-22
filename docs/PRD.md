@@ -4,8 +4,8 @@
 |---|---|
 | Project | WikiPath — Wikipedia Graph Explorer |
 | Document | PRD.md |
-| Version | 1.4 |
-| Status | Modules 1–4 owner-authorized; Guided DFS implemented |
+| Version | 1.5 |
+| Status | Modules 1–5 owner-authorized and validated; local-only readiness |
 | Project owner | The student building WikiPath |
 | Primary algorithm | Depth-First Search (DFS) |
 | Initial test | Film → Marvel Comics |
@@ -285,3 +285,11 @@ The owner approved Guided DFS as a second traversal mode. Strict DFS remains the
 - Acceptance evidence includes strict-order regression, exact-target priority, deterministic scoring/ties, cycles, backtracking, misdirection, unreachable target, exact path reconstruction, source provenance and both frontend modes.
 
 Module 4 benchmark results and limits are in [PERFORMANCE.md](PERFORMANCE.md). No further dataset was downloaded, and the Module 4 branch is not merged to `main`.
+
+## 14. Owner-approved amendment — Module 5 final integration
+
+The owner authorized final integration and production-readiness validation after Module 4. This work preserves the existing product and design: two required article inputs; Strict DFS as the default; Guided DFS as the optional ranked mode; the same provider, cache, request, cancellation, path-evidence and source-provenance contracts. No new traversal algorithm or dataset was introduced.
+
+- Final real-world validation uses a bounded eight-pair sample and reports observed outcomes only. Guided found 5/8 hybrid sample routes and Strict found 0/8 under the same 100-article budget and eight-API-request cap. The local-only sample resolved both inputs for 1/8 pairs; its Guided run found that route and its Strict run reached the 100-article limit. These are snapshot-specific sample results, not general success guarantees.
+- The application is production-startable as a local loopback process, but public hosting and deployment remain out of scope and require separate owner approval. Kiwix, Live Wikipedia, SQLite cache and their source/snapshot evidence remain optional/configuration-dependent as defined by the architecture.
+- The final UI, operational failure cases, documentation, automated suites and production start path are verified in [PERFORMANCE.md](PERFORMANCE.md), [TASKS.md](TASKS.md) and [MEMORY.md](MEMORY.md). No merge to `main` or deployment is authorized by this amendment.

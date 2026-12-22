@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.5 (owner-authorized Guided DFS)
+**Version:** 1.6 (owner-authorized final integration and validation)
 **Scope:** Entire WikiPath repository.
-**Current phase:** Module 4 Guided DFS is implemented and benchmarked on `performance-optimization`; await owner approval before final integration, deployment or merging to `main`.
+**Current phase:** Module 5 final integration and validation is complete on `performance-optimization`; await owner approval before merging to `main` or deploying.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–4 are complete. Modules 3 and 3.1 are committed and pushed on `performance-optimization` (`fb80b0c` is the Module 3.1 commit). Module 4 changes are verified on that branch and are not committed. Nothing is merged to `main`. Preserve the existing ZIM and `.env`; do not start final integration, deployment or merging before owner approval.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–5 are complete. Module 4 is committed and pushed on `performance-optimization` as `2d9cbef`; the branch tracks the same commit on origin. No work is merged to `main`, and Module 5 remains as reviewable work on this branch. Preserve the existing ZIM and `.env`; wait for explicit owner approval before merging or deploying.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–4. Module 4 evidence is recorded in TASKS.md, PERFORMANCE.md and MEMORY.md. Stop after Module 4 and wait for owner approval before final integration, deployment or merging to `main`. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–5. Module 5 evidence is recorded in TASKS.md, PERFORMANCE.md and MEMORY.md. Stop after Module 5 and wait for explicit owner approval before merging to `main` or deploying. This file does not independently authorize work beyond the owner's current instructions.

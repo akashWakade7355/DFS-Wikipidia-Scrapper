@@ -45,6 +45,18 @@ const PAIRS = [
   },
 ] as const;
 
+const MODULE5_PAIRS = [
+  { id: 'india-ai', source: 'India', target: 'Artificial intelligence' },
+  {
+    id: 'einstein-computer-science',
+    source: 'Albert Einstein',
+    target: 'Computer science',
+  },
+  { id: 'cricket-physics', source: 'Cricket', target: 'Physics' },
+  { id: 'sahara-cryptography', source: 'Sahara', target: 'Cryptography' },
+  { id: 'mona-lisa-graph-theory', source: 'Mona Lisa', target: 'Graph theory' },
+] as const;
+
 type SourceMode = 'kiwix-only' | 'hybrid';
 type CacheStage = 'cold' | 'sqlite-warm' | 'memory-warm';
 type TraversalMode = 'strict' | 'guided';
@@ -246,6 +258,24 @@ function makeRow(
     cacheStats.negativeIdentityMisses;
   const sqliteLookups = sqliteCacheHits + sqliteCacheMisses;
   const result = measured.result;
+  const pathEvidenceVerified = result.path
+    ? result.path.steps.every((step) => {
+        const observedOption = result.optionsByNode[step.from.pageId]?.find(
+          (option) => option.optionId === step.optionId,
+        );
+        const sourceNode = result.nodes.find(
+          (node) => node.nodeId === step.from.pageId,
+        );
+        return (
+          observedOption?.targetPageId === step.next.pageId &&
+          observedOption.observedLabel === step.observedLabel &&
+          observedOption.originalHref === step.originalHref &&
+          sourceNode?.observationSource === step.observationSource &&
+          (sourceNode.snapshotVersion ?? null) ===
+            (step.snapshotVersion ?? null)
+        );
+      })
+    : null;
   return {
     sourceMode: scenario.sourceMode,
     traversalMode: scenario.traversalMode,
@@ -255,6 +285,12 @@ function makeRow(
     budget: scenario.budget,
     cacheStage: scenario.stage,
     status: result.status,
+    canonicalSource: result.source
+      ? { title: result.source.title, pageId: result.source.pageId }
+      : null,
+    canonicalTarget: result.target
+      ? { title: result.target.title, pageId: result.target.pageId }
+      : null,
     durationMs: measured.durationMs,
     timeToFirstTraversalEventMs: measured.timeToFirstTraversalEventMs,
     visits: result.metrics.uniqueVisits,
@@ -265,6 +301,7 @@ function makeRow(
     backtracks: result.metrics.normalBacktracks,
     failedBranchReturns: result.metrics.failedBranchReturns,
     pathLength: result.path?.pathClickCount ?? null,
+    pathEvidenceVerified,
     kiwixHttpRequests: result.profile.kiwixRequests,
     wikipediaApiRequests: result.metrics.networkRequests,
     memoryCacheHits,
@@ -297,7 +334,9 @@ function makeRow(
 }
 
 async function runWorker(scenario: Scenario) {
-  const pair = PAIRS.find((candidate) => candidate.id === scenario.pairId);
+  const pair = [...PAIRS, ...MODULE5_PAIRS].find(
+    (candidate) => candidate.id === scenario.pairId,
+  );
   const configuration = resolveKiwixConfiguration();
   if (!pair || !configuration.enabled || !configuration.available) {
     throw new Error('The existing configured Kiwix dataset is unavailable');
@@ -395,7 +434,9 @@ async function main() {
     throw new Error('Enable the existing Kiwix dataset before benchmarking');
   }
   const apiRequestCap = Number(
-    process.env['WIKIPATH_MODULE4_MAX_API_REQUESTS'] ?? 8,
+    process.env['WIKIPATH_MODULE5_MAX_API_REQUESTS'] ??
+      process.env['WIKIPATH_MODULE4_MAX_API_REQUESTS'] ??
+      8,
   );
   if (
     !Number.isSafeInteger(apiRequestCap) ||
@@ -407,7 +448,8 @@ async function main() {
     );
   }
   const requestedSources = commaSeparated(
-    process.env['WIKIPATH_MODULE4_SOURCE_MODES'],
+    process.env['WIKIPATH_MODULE5_SOURCE_MODES'] ??
+      process.env['WIKIPATH_MODULE4_SOURCE_MODES'],
   ) as SourceMode[];
   const supportedSources: SourceMode[] = ['kiwix-only'];
   if (liveConfiguration.liveEnabled) supportedSources.push('hybrid');
@@ -423,16 +465,21 @@ async function main() {
     );
   }
   const requestedPairIds = commaSeparated(
-    process.env['WIKIPATH_MODULE4_PAIRS'],
+    process.env['WIKIPATH_MODULE5_PAIRS'] ??
+      process.env['WIKIPATH_MODULE4_PAIRS'],
   );
-  const pairs = requestedPairIds.length
-    ? PAIRS.filter((pair) => requestedPairIds.includes(pair.id))
+  const availablePairs = process.env['WIKIPATH_MODULE5_PAIRS']
+    ? [...PAIRS, ...MODULE5_PAIRS]
     : [...PAIRS];
+  const pairs = requestedPairIds.length
+    ? availablePairs.filter((pair) => requestedPairIds.includes(pair.id))
+    : availablePairs;
   if (requestedPairIds.length > 0 && pairs.length !== requestedPairIds.length) {
     throw new Error('WIKIPATH_MODULE4_PAIRS contains an unsupported pair ID');
   }
   const requestedBudgets = commaSeparated(
-    process.env['WIKIPATH_MODULE4_BUDGETS'],
+    process.env['WIKIPATH_MODULE5_BUDGETS'] ??
+      process.env['WIKIPATH_MODULE4_BUDGETS'],
   ).map(Number);
   const budgets = requestedBudgets.length
     ? requestedBudgets
@@ -441,8 +488,26 @@ async function main() {
     throw new Error('WIKIPATH_MODULE4_BUDGETS accepts 100, 500 and 1000');
   }
   const requestedStages = commaSeparated(
-    process.env['WIKIPATH_MODULE4_CACHE_STAGES'],
+    process.env['WIKIPATH_MODULE5_CACHE_STAGES'] ??
+      process.env['WIKIPATH_MODULE4_CACHE_STAGES'],
   ) as CacheStage[];
+  const requestedTraversalModes = commaSeparated(
+    process.env['WIKIPATH_MODULE5_TRAVERSAL_MODES'],
+  ) as TraversalMode[];
+  const supportedTraversalModes: TraversalMode[] = ['strict', 'guided'];
+  const traversalModes = requestedTraversalModes.length
+    ? requestedTraversalModes.filter((mode) =>
+        supportedTraversalModes.includes(mode),
+      )
+    : supportedTraversalModes;
+  if (
+    traversalModes.length !== requestedTraversalModes.length &&
+    requestedTraversalModes.length > 0
+  ) {
+    throw new Error(
+      'WIKIPATH_MODULE5_TRAVERSAL_MODES accepts strict and guided',
+    );
+  }
   const root = mkdtempSync(join(tmpdir(), 'wikipath-module4-benchmark-'));
   const rows: Record<string, unknown>[] = [];
   let priorHybridScenario = false;
@@ -451,7 +516,7 @@ async function main() {
     for (const sourceMode of sources) {
       for (const pair of pairs) {
         for (const budget of budgets) {
-          for (const traversalMode of ['strict', 'guided'] as const) {
+          for (const traversalMode of traversalModes) {
             const defaultStages: CacheStage[] = [
               'cold',
               'sqlite-warm',
@@ -483,7 +548,7 @@ async function main() {
               scenarioCount += 1;
               if (scenarioCount % 10 === 0) {
                 process.stderr.write(
-                  `Completed ${scenarioCount} isolated Module 4 scenarios\n`,
+                  `Completed ${scenarioCount} isolated benchmark scenarios\n`,
                 );
               }
             }
@@ -494,7 +559,9 @@ async function main() {
     process.stdout.write(
       `${JSON.stringify(
         {
-          benchmark: 'Module 4 Strict DFS versus Guided DFS',
+          benchmark: process.env['WIKIPATH_MODULE5_PAIRS']
+            ? 'Module 5 real-world Strict DFS versus Guided DFS'
+            : 'Module 4 Strict DFS versus Guided DFS',
           dataset: configuration.bookName,
           snapshotVersion: configuration.snapshotVersion,
           hybridIncluded: sources.includes('hybrid'),

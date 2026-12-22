@@ -470,4 +470,14 @@ test('cancels an active backend traversal and keeps its partial tree', async ({
   ).toBeVisible();
   await expect(page.locator('.article-node')).toHaveCount(1);
   await expect(page.locator('.path-panel .path-article')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Search again' }).click();
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/Source');
+  await page.getByRole('button', { name: 'Start search' }).click();
+  await expect(
+    page.getByText('Destination found', { exact: true }).first(),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.article-node.exact-path-node')).toHaveCount(3);
 });
