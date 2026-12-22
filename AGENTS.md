@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.6 (owner-authorized final integration and validation)
+**Version:** 1.8 (owner-authorized final integration and UI Modules 1–3)
 **Scope:** Entire WikiPath repository.
-**Current phase:** Final integration is complete on `main`; the `performance-optimization` branch is preserved. Await owner approval before public deployment.
+**Current phase:** Final integration is complete on `main`; the `performance-optimization` branch is preserved. UI Modules 1–3 are complete on local `ui-ux-improvements` with no commit or push. Await owner approval before UI Module 4 or public deployment.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -81,7 +81,7 @@ Read ARCHITECTURE §§4, 6, 7, 10 and RULES §§4, 6–7 before provider/API wor
 
 ## 6. UI rules
 
-Follow DESIGN v1.2: adaptive system light/dark theme without resetting active run state; top-down bounded React Flow exploration tree, side inspector on desktop and a separate full-width vertical path below; stacked layout on narrower screens. Preserve access to recorded branches, options and ordered history. Distinguish states with labels/shape/style as well as color. Exact path must remain accessible even for very long routes through bounded/paged presentation. Show Strict/Guided traversal choice and Guided score/rationale without changing the established layout.
+Follow the current DESIGN baseline: dark-default/light theme without resetting active run state; top-down bounded React Flow exploration tree and separate full-width vertical path. The permanent inspector, article list and history panel are absent. Selecting a visible node opens the full-screen article inspector, which uses only the existing recorded node and paged options APIs, traps focus, closes with Escape, and restores the prior canvas viewport and trigger focus. Preserve option order, available Guided evidence and provenance. Distinguish states with labels/style as well as color. The canvas remains capped at 100 visible nodes. Show Strict/Guided traversal choice without changing the established tree design.
 
 Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake progress; runtime article and link provenance must identify the actual Kiwix snapshot or Live observation, while internal test fixtures remain truthfully labelled.
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7 and Modules 1–5 are complete. Module 5 is committed as `fa944c3` and pushed; `main` was fast-forwarded to it after explicit owner authorization. The `performance-optimization` branch remains on origin for reference. Preserve the existing ZIM and `.env`; wait for explicit owner approval before public deployment.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7, performance Modules 1–5 and post-release UI Modules 1–3 are complete. Module 5 is committed as `fa944c3` and pushed; `main` was fast-forwarded to it after explicit owner authorization. The `performance-optimization` branch remains on origin for reference. UI Modules 1–3 are uncommitted on the local `ui-ux-improvements` branch; no merge or push is authorized. Preserve the existing ZIM and `.env`; wait for explicit owner approval before UI Module 4 or public deployment.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30 and post-release Modules 1–5 and then authorized final Git integration. Module 5 evidence and final branch state are recorded in TASKS.md, PERFORMANCE.md and MEMORY.md. No public deployment is authorized. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30, performance Modules 1–5, final Git integration, and UI Modules 1–3. Module 5 evidence and final branch state are recorded in TASKS.md, PERFORMANCE.md and MEMORY.md; UI Module 3 evidence is recorded in the current project documents. No public deployment is authorized. This file does not independently authorize work beyond the owner's current instructions.

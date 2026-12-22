@@ -2,6 +2,8 @@
 
 A local-first educational English Wikipedia graph explorer using Strict DFS or Guided DFS. Strict DFS is selected by default and preserves original link order; Guided DFS ranks observed candidate links using lightweight local relevance evidence while remaining a stack-based depth-first traversal. It does not guarantee the shortest path. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
 
+The results tree uses oval article nodes, dashed smooth Bézier edges and the observed hierarchical DFS order. Select a visible node to open its full-screen article inspector. It shows recorded article and link evidence, preserves the running search, and does not fetch Wikipedia pages for inspection. The inspector closes with its Close button or Escape and returns focus and the previous tree viewport. Dark theme is the default; use the header theme button to switch to light mode. Your choice is saved in browser local storage and is independent of the operating-system color preference. The tree displays at most 100 articles at a time; complete records remain available through the paged API.
+
 ## Requirements
 
 - Node.js 24.x and npm 11.x (see the [official Node.js downloads](https://nodejs.org/en/download)).
@@ -22,19 +24,19 @@ Open **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite
 
 ### Environment configuration
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `HOST` | `127.0.0.1` | Local API bind address. Keep loopback for this MVP. |
-| `PORT` | `3001` | API and built-app port. |
-| `WIKIPATH_WIKIMEDIA_LIVE` | `false` | Enables protected Live Wikipedia retrieval when set to `true`. |
-| `WIKIPATH_WIKIMEDIA_CONTACT` | empty | Required email/contact for the descriptive Wikimedia User-Agent when Live is enabled. Keep the real value in ignored `.env`; never commit it. |
-| `WIKIPATH_ARTICLE_CACHE_DB_PATH` | `~/WikiPathData/database/graph.sqlite` | External SQLite article cache location. |
-| `WIKIPATH_ARTICLE_CACHE_MAX_BYTES` | `1073741824` | SQLite cache size ceiling (1 GiB). |
-| `WIKIPATH_ARTICLE_CACHE_TTL_MS` | `86400000` | Cache freshness period (24 hours). |
-| `WIKIPATH_KIWIX_ENABLED` | `false` | Enables the local archive stage when set to `true`. |
-| `WIKIPATH_KIWIX_BASE_URL` | `http://127.0.0.1:8179` | Loopback-only Kiwix service address. |
-| `WIKIPATH_KIWIX_BOOK_NAME` | `wikipedia_en_computer_nopic_2026-12` | Kiwix book name served by `kiwix-serve`. |
-| `WIKIPATH_KIWIX_ZIM_PATH` | `~/WikiPathData/zim/wikipedia_en_computer_nopic_2026-12.zim` | Existing ZIM archive path outside Git. |
+| Variable                           | Default                                                      | Purpose                                                                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HOST`                             | `127.0.0.1`                                                  | Local API bind address. Keep loopback for this MVP.                                                                                           |
+| `PORT`                             | `3001`                                                       | API and built-app port.                                                                                                                       |
+| `WIKIPATH_WIKIMEDIA_LIVE`          | `false`                                                      | Enables protected Live Wikipedia retrieval when set to `true`.                                                                                |
+| `WIKIPATH_WIKIMEDIA_CONTACT`       | empty                                                        | Required email/contact for the descriptive Wikimedia User-Agent when Live is enabled. Keep the real value in ignored `.env`; never commit it. |
+| `WIKIPATH_ARTICLE_CACHE_DB_PATH`   | `~/WikiPathData/database/graph.sqlite`                       | External SQLite article cache location.                                                                                                       |
+| `WIKIPATH_ARTICLE_CACHE_MAX_BYTES` | `1073741824`                                                 | SQLite cache size ceiling (1 GiB).                                                                                                            |
+| `WIKIPATH_ARTICLE_CACHE_TTL_MS`    | `86400000`                                                   | Cache freshness period (24 hours).                                                                                                            |
+| `WIKIPATH_KIWIX_ENABLED`           | `false`                                                      | Enables the local archive stage when set to `true`.                                                                                           |
+| `WIKIPATH_KIWIX_BASE_URL`          | `http://127.0.0.1:8179`                                      | Loopback-only Kiwix service address.                                                                                                          |
+| `WIKIPATH_KIWIX_BOOK_NAME`         | `wikipedia_en_computer_nopic_2026-12`                        | Kiwix book name served by `kiwix-serve`.                                                                                                      |
+| `WIKIPATH_KIWIX_ZIM_PATH`          | `~/WikiPathData/zim/wikipedia_en_computer_nopic_2026-12.zim` | Existing ZIM archive path outside Git.                                                                                                        |
 
 The provider pipeline is memory cache → source-scoped SQLite cache → Kiwix when enabled → protected Live Wikipedia fallback when enabled. Live requests remain disabled unless explicitly enabled with a contact address. Kiwix alone can be used without internet; an unavailable Kiwix service or missing local page falls back to Live only if Live is enabled. Restart the backend after configuration changes. API limits are enforced in code and are not environment switches.
 
@@ -47,7 +49,7 @@ npm start
 
 Open **http://127.0.0.1:3001**. Set `HOST` and `PORT` in the ignored `.env` to change the local bind address and port. The production frontend uses same-origin `/api` calls; no separate Vite process is needed.
 
-Select **Cancel search** during an active run to stop it and retain its partial evidence. When a run ends, inspect the bounded tree and article options, then follow the separate exact navigation path if DFS found the destination. **Search again** returns to the form and keeps the entered URLs editable.
+Select **Cancel search** during an active run to stop it and retain its partial evidence. Select a visible tree article to inspect its recorded details, parent/children and observed links; link search and status filters use the saved run records. Follow the separate exact navigation path if DFS found the destination. **Search again** returns to the form and keeps the entered URLs editable.
 
 ## Backend API
 
@@ -108,7 +110,9 @@ npm test
 npm run build
 ```
 
-Browser tests use Playwright. Install its Chromium runtime once with `npm run test:e2e:install`, then run `npm run test:e2e`.
+Browser tests use Playwright. Install its Chromium runtime once with `npm run test:e2e:install`, then run `npm run test:e2e`. Fixture-only E2E servers use dedicated loopback ports 3103 and 5179 with reuse of existing servers disabled; an occupied port causes the test setup to fail safely.
+
+The full UI Module 3 verification passed formatting, Markdown formatting, lint, typecheck, 151 unit/integration tests, 11 Playwright journeys, production build, and `git diff --check`. Its deterministic inspector fixtures made no Wikipedia requests. The build still reports Vite's existing 500 kB chunk-size warning; the inspector change was not split into a separate chunk.
 
 ## Kiwix setup
 

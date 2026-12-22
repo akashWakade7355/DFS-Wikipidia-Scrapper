@@ -3,12 +3,12 @@
 | Field | Value |
 |---|---|
 | Document | DESIGN.md |
-| Version | 1.3 |
-| Status | Module 5 final UI verification passed; design preserved |
-| Requirements baseline | PRD.md v1.5 |
-| Technical baseline | ARCHITECTURE.md v1.5 |
+| Version | 1.6 |
+| Status | UI Modules 1–3 complete; Module 5 behavior preserved |
+| Requirements baseline | PRD.md v1.8 |
+| Technical baseline | ARCHITECTURE.md v1.8 |
 | Scope | MVP: Strict or Guided source-to-destination DFS Path Finder |
-| Visual direction | Adaptive light/dark, graph-first technical workspace with vertical results and event-driven traversal animation |
+| Visual direction | Dark-default theme toggle, graph-first technical workspace with vertical results and event-driven traversal animation |
 
 > This document specifies the frontend experience, visual language, component behavior and design acceptance criteria. It is not application implementation. The original branching-tree and linear-link sketches supplied by the owner are the conceptual references. The previous animated preview is illustrative, not evidence of a real Wikipedia route or finalized interface.
 
@@ -39,7 +39,7 @@ No registration, mode picker, source-only field behavior, BFS selection, shortes
 
 A modern, restrained educational developer tool: neutral surfaces, subtle borders, readable typography, purposeful colors for DFS states, and an understated logo/wordmark. The tree itself is the primary visual, not a decorative background image.
 
-Approved adaptive appearance: follow the operating system's light/dark preference automatically, including changes while the app is open, without resetting the current run or selected article. Neither theme replaces meaningful text labels, edge styles or icons. Use Tailwind CSS backed by shared semantic design tokens. Theme-specific visual polish may be refined after accessibility/contrast tests.
+The application starts in dark mode unless the user has explicitly saved a light preference. A labelled theme toggle switches to light or dark and persists the choice in `localStorage`. Do not follow OS appearance or change theme when the OS preference changes. A theme change must preserve the current run, selected article, statistics, exact path, and graph viewport. Neither theme replaces meaningful text labels, edge styles or icons. Use shared semantic tokens and validate rendered contrast.
 
 ### 3.2 Color palette
 
@@ -54,8 +54,10 @@ Hex values are the approved initial design tokens, not a substitute for validati
 | Secondary text | #475569 | #A9B7CC | Supporting labels, meta information |
 | Border (decorative) | #D8E0EA | #34445D | Panels and separators |
 | Control / focus border | #64748B | #94A3B8 | Interactive boundaries, focus indicators |
-| Brand / active | #1D4ED8 | #93C5FD | Primary button, active node and focus |
-| Active surface | #EFF6FF | #203C64 | Active node or focus group |
+| Brand / focus | #1D4ED8 | #93C5FD | Primary button, focus and selected state |
+| Current state | #FFFBEB with #92400E outline | #3F321B with #FBBF24 outline | Current active DFS article |
+| Visited state | #E0E7FF with #3730A3 outline | #312E81 with #C7D2FE outline | Entered article |
+| Source state | #EFF6FF with #1D4ED8 outline | #1E3A5F with #60A5FA outline | Root article |
 | Found path | #047857 | #6EE7B7 | Verified successful path and target |
 | Found surface | #ECFDF5 | #173C32 | Found result/card |
 | Backtracked | #92400E | #FDBA74 | Normal exhausted branch / return event |
@@ -72,7 +74,7 @@ Use white foreground on the light-mode primary blue button, and dark navy foregr
 - Primary typeface: system sans-serif stack (system-ui, -apple-system, Segoe UI, sans-serif); use a local/system monospace stack for URLs, sequence IDs and compact technical fields. No webfont dependency needed for MVP.
 - Type scale: app title 20px / bold, main heading 28–32px on desktop and 24–28px on mobile, result/section heading 18–20px semibold, body 14–16px, graph node title 13–14px semibold, metadata 12–13px. Use tabular numerals for counters.
 - Spacing scale: 4, 8, 12, 16, 24, 32 and 48px. Page gutter 24–32px desktop, 16px tablet/mobile. Panel padding 16–24px.
-- Radius: 8px controls and graph nodes, 12px main panels. One subtle border per structural panel; restrained shadow only where a floating overlay needs separation.
+- Shape: oval article nodes; dashed smooth Bézier tree edges; preserve the top-down hierarchical first-visit layout. Controls use 8px corners and main panels 12px corners. Use restrained shadows only where a floating overlay needs separation.
 - Primary controls at least 40px high, 44px for touch, with comfortable spacing. Never shrink important information to fit overcrowded node cards.
 - Avoid decorative numbered navigation, excessive badges or redundant headings. Actual DFS event numbers and click-step numbers are meaningful and should be retained.
 
@@ -166,14 +168,14 @@ This is the central product feature and must resemble the owner's branching refe
 - Actual tree edges connect the canonical page from which DFS first entered a new article to that newly visited article. They represent observed hyperlinks with forward direction only.
 - Use the stored extracted link order to position/inspect alternatives. Do not alphabetize or reorder siblings according to visual preference. Never fabricate nodes/edges for articles not discovered.
 - Actual visited child nodes and outgoing link references are distinct. If pending alternatives are shown on the canvas, use lightweight dashed/outlined reference cards or a collapsed group such as “+12 unvisited options”. They are not tree children and must not add to the visited count.
-- Cycle/already-visited options remain visible in the inspector and may use a dotted reference connector or jump to the existing node if shown; they must not duplicate canonical nodes. Unresolved/failed reference options are similarly distinct.
+- Cycle/already-visited options remain in the authoritative recorded option data and must not duplicate canonical nodes. The retained inspector can render these options when a future approved view is available.
 - Show recorded first-visit tree branches that were later abandoned or exhausted; never hide them because the destination was found. Highlight the successful route with green forward connectors and path state without erasing other branch states.
-- Exact backtracking chronology appears in the activity/history panel. A temporary amber dashed return indicator with arrowhead can visualize a recorded return from child to parent; label it “DFS return”, not a Wikipedia hyperlink. Do not treat it as a permanent reverse graph edge.
+- A temporary amber dashed return indicator with arrowhead can visualize an actual recorded return from child to parent; label it “DFS return”, not a Wikipedia hyperlink. The visible activity/history panel is removed by Module 1, while the ordered backend history and event-driven return cue remain. Do not treat a return as a permanent reverse graph edge.
 
 ### 6.2 Article node component
 
 Default node width approximately 175–220px, min height approximately 76px; responsive to label length within bounds. Compact mode may use shorter labels/width but must maintain legibility. Show:
-- article title (up to two lines visually, full title in inspector and accessible name);
+- article title (up to two lines visually and available through the graph node's accessible name);
 - meaningful state tag/icon (e.g., Source, Current, Visited, Backtracked, Failed, Destination);
 - observed outgoing option count, explicitly different from visited child count;
 - expand/collapse affordance for recorded children when applicable;
@@ -211,35 +213,17 @@ For overlapping status semantics use labels/icon composition, not a single ambig
 ### 6.4 Canvas interactions
 
 - Pan by dragging blank canvas; zoom controls for +/−, fit visible tree and reset/center source. Use an explicit touch alternative; don't trap page scrolling unexpectedly.
-- Click or keyboard-select any visible article node to open its inspector. Selection does not fetch another Wikipedia page or change DFS order. Keep node dragging/edge creation disabled; positions are determined from recorded hierarchy.
+- Click or keyboard-select any visible article node. Selection does not fetch another Wikipedia page or change DFS order; it retains selected-node state and loads the existing recorded options for the later inspector view. Keep node dragging/edge creation disabled; positions are determined from recorded hierarchy.
 - Expand/collapse recorded child groups with visible counts. Above the visible-node cap, show collapsed segments or load a bounded page of children; include navigation to source, current node or found destination when relevant. Do not send the full graph to React Flow simply to hide nodes.
-- Provide a “Show found path” focus action after success, preserving access to the full recorded tree. If the path is too deep for one viewport, focus a bounded segment and preserve exact path access below. Fit refers to visible nodes, not the entire explored graph.
-- A readable text/tree-list alternative supports keyboard/screen-reader inspection, preserving article order, counts, statuses and expandable children. Use the same data as the canvas, not a different search.
+- Provide a “Show found path” focus action after success for nodes in the rendered window. If the path is too deep for one viewport, focus a bounded segment and preserve exact path access below. Fit refers to visible nodes, not the entire explored graph.
+- Native graph-node buttons carry accessible article, depth and status labels, expose selection with `aria-pressed`, and remain keyboard-focusable. The visible article list has been removed; do not restore it in this module.
 - Only display meaningful controls. Do not make graph coordinates or drag position part of stored traversal evidence.
 
-### 6.5 Node inspector and branch history
+### 6.5 Staged article inspection and branch history
 
-On desktop, a right-hand inspector shares the graph card; on smaller screens it appears below the canvas with an explicit selected-article heading. Default is current during live search and root or last selected after completion.
+Module 1 removes the right-side inspector and visible traversal/backtracking history section. The canvas uses the available content width without reserving a column. The existing selected article state, source/snapshot metadata, option retrieval, relevance evidence and inspector rendering/pagination logic remain hidden for possible reuse in a separately approved Module 3 full-screen inspector. Do not add a modal, drawer or replacement inspector here.
 
-```text
-Selected article: Page 3
-[Open Wikipedia article]  Canonical identity / source info
-State: Visited
-Observed options: 5      Visited children: 2
-──────────────────────────────────────────
-#  Recorded link text    Target       Status
-1  Link to Page 6        Page 6       Visited
-2  Link to Page 7        Page 7       Backtracked
-3  Link to Page 8        Page 8       Unvisited
-4  Link to already seen  Page 1       Already visited
-5  Another option        Page 9       Unvisited
-──────────────────────────────────────────
-[Previous]   Options 1–5 of 5   [Next]
-```
-
-List records in extraction order. Show full observed link text, actual safe URL, resolved target title or unresolved reference and status; offer expansion for section/occurrence context, redirect evidence and errors. Clearly distinguish count completeness. Never label an unexplored page as having no outgoing links. Clicking a link opens Wikipedia as a separate user action; inspecting its record makes no additional crawl request. Pagination uses the stored option data.
-
-Display chronological traversal and backtrack events in a separate Activity section or inspector tab with sequence number, action, from/to article(s), reason and optional time. Recent events update live; the complete recorded ordered history remains inspectable after the run through pagination. No fabricated timestamps, automatic playback of unrecorded events or invented errors.
+Traversal events continue to arrive from SSE, synchronize from the existing history API, update tree state and drive return cues. The existing bounded ordered event records and history endpoint remain intact. This presentation change does not discard or reorder backend evidence.
 
 ## 7. Primary result B — Exact Navigation Path
 
@@ -272,7 +256,7 @@ The exact route is a clean vertical hierarchy inspired by the owner's first sket
 +------------------------------------------------------------------------+
 ```
 
-Both result sections are visible in the same page, with anchor/jump controls to reduce scrolling. The tree is given the widest view, with a side inspector on wide desktop screens; the exact navigation path is an independent full-width vertical section below it, not a hidden tab or tiny graph inspector. At narrower widths, stack the inspector under the tree and preserve the navigation path below the exploration area. This vertical arrangement is the approved MVP layout.
+The full-width tree is the primary visual result, followed by the separate full-width exact navigation path. The path jump link remains. There is no reserved inspector column, article list or visible history section. The same single-column order applies on narrow screens.
 
 ### Step component and interaction
 
@@ -328,13 +312,13 @@ Use a clear terminal summary above both primary result sections. Keep important 
 
 | Width | Layout |
 |---|---|
-| Desktop >= 1100px | Full-width workspace with max content width ~1440px, tree canvas approximately 70% and inspector 30%; exact path full-width below. Header and metrics remain compact. |
-| Tablet 768–1099px | Metrics in wrapping grid; tree full-width if side inspector would crowd the canvas; inspector stacked immediately below; path follows. |
-| Mobile < 768px | Single-column configuration and results, two-column metric grid if readable, graph canvas with bounded viewport, explicit zoom/pan controls and text/tree-list alternative; inspector and vertical path stack below. |
+| Desktop >= 1100px | Full-width workspace with max content width ~1440px; full-width tree canvas and exact path below. Header and metrics remain compact. |
+| Tablet 768–1099px | Metrics in wrapping grid; full-width tree and exact path stacked below. |
+| Mobile < 768px | Single-column configuration and results, two-column metric grid if readable, taller bounded graph canvas, explicit zoom/pan/focus controls and vertical path below. |
 
-Use responsive sizing, not fixed app widths. Long article labels wrap or truncate only with an accessible full-title alternative; URLs may wrap or use a copyable text treatment without creating horizontal page overflow. Graph panning is contained within its canvas. Use page scrolling for the workspace, no nested inaccessible scroll traps; a bounded option/history list may page. Canvas height initially ~440–560px desktop and ~320–420px mobile, subject to design QA; graph labels remain legible at normal zoom and the inspector supplies full text.
+Use responsive sizing, not fixed app widths. Long article labels wrap or truncate only with an accessible full-title name; URLs may wrap or use a copyable text treatment without creating horizontal page overflow. Graph panning is contained within its canvas. Use page scrolling for the workspace, no nested inaccessible scroll traps. The current canvas uses `clamp(560px, 70vh, 820px)` at desktop, `clamp(500px, 68vh, 700px)` at tablet and `clamp(420px, 62vh, 600px)` on narrow mobile widths.
 
-Accessibility target: WCAG 2.2 AA relevant to the MVP. Normal text should meet 4.5:1 contrast; large text and essential graphical/UI component boundaries should meet applicable 3:1 contrast requirements. Test actual palette pairs and rendered focus/hover/disabled/error states, not only token names. Maintain clear keyboard focus, native button/label semantics, logical order, meaningful aria labels and non-color status signals. Provide a keyboard-accessible tree/list alternative to canvas interactions, focusable node selection, readable status counts, and a skip/jump mechanism between major result sections. Use polite live announcements for meaningful run states and terminal outcomes; avoid announcing every visit in a long crawl. Respect prefers-reduced-motion.
+Accessibility target: WCAG 2.2 AA relevant to the MVP. Normal text should meet 4.5:1 contrast; large text and essential graphical/UI component boundaries should meet applicable 3:1 contrast requirements. Test actual palette pairs and rendered focus/hover/disabled/error states, not only token names. Maintain clear keyboard focus, native button/label semantics, logical order, meaningful aria labels and non-color status signals. Graph nodes and essential controls remain keyboard accessible; node names include article, depth and status, with selection exposed through `aria-pressed`. Keep a skip/jump link to the exact path. The owner-approved Module 1 amendment removes the visible tree/list alternative; do not imply it is currently available. Use polite live announcements for meaningful run states and terminal outcomes; avoid announcing every visit in a long crawl. Respect prefers-reduced-motion.
 
 ## 11. Reusable UI components and responsibilities
 
@@ -343,12 +327,11 @@ Accessibility target: WCAG 2.2 AA relevant to the MVP. Normal text should meet 4
 | AppShell / Header | Brand, concise educational affordance, consistent layout and navigation anchors. |
 | SearchForm / UrlField / SearchBudget | Required inputs, validation states, budget, live constraints and Start. |
 | RunHeader / StatusSummary / MetricStrip | Actual source-target titles, source/status, counters, cancellation and outcome. |
-| LiveActivity / StackBreadcrumb / EventHistory | Authoritative current activity, bounded active stack and retained ordered event pages. |
+| LiveActivity / StackBreadcrumb | Authoritative current activity and bounded active stack; event history stays in backend records and feeds graph state without a visible history panel. |
 | ExplorationTree / ArticleNode / ReferenceNode / TreeControls | Bounded React Flow tree, actual node statuses, collapsed groups, selection and focus. |
-| NodeInspector / LinkOptionList | Stored article metadata, observed outgoing option counts, ordered link options, context and branch status. |
+| NodeInspector / LinkOptionList | Existing selected-article metadata, observed outgoing option counts, ordered options, context, provenance and Guided rationale; hidden in Module 1 for possible Module 3 reuse. |
 | NavigationPath / PathStep | Separate ordered clickable hierarchy, exact observed labels/hrefs, redirect details, source and target. |
 | StateNotice / EmptyState / ErrorSummary | Clear truthful status and partial-result/error messaging. |
-| AccessibleTreeList | Equivalent keyboard/screen-reader-friendly tree inspection. |
 | Shared controls | Buttons, links, inputs, status labels, pagination, focus treatment and surface styles. |
 
 Components consume shared application contracts. They do not implement graph traversal or direct Wikipedia requests in the browser. Approved architecture owns data access and lifecycle. Reusable design tokens and components should prevent inconsistent node colors, copy or metrics across screens.
@@ -358,18 +341,18 @@ Components consume shared application contracts. They do not implement graph tra
 - [ ] Initial screen requires both empty-on-load source and destination URL fields; no source-only mode, default submitted URLs or premature Start.
 - [ ] User can clearly distinguish article budget usage, path clicks, unique visits and backtracks.
 - [ ] Live graph/metrics represent actual backend events, real current state and data-source status.
-- [ ] The final tree contains all recorded first-visit branches through bounded inspection; visually differentiates pending, failed, skipped/cycle, visited and returned nodes/options without inventing duplicate visits.
-- [ ] Each inspected page displays observed outgoing option count separately from actual visited children; unknown/partial counts are correctly labelled.
-- [ ] User can inspect every recorded outgoing option and ordered backtrack event with the actual article/edge evidence; inspecting never triggers a new crawl.
+- [ ] The current tree presents the first bounded window of recorded first-visit branches and actual path nodes, without inventing duplicate visits. Complete records remain available through the backend API; additional UI paging is deferred.
+- [ ] Visible graph nodes display observed outgoing option counts separately from visited children. Full option inspection, including unknown/partial status, remains in stored records and is deferred to the Module 3 inspector.
+- [ ] Current Module 1 interface intentionally hides the article inspector and visible event history. Existing option/history records and APIs remain available; the full-screen inspector is deferred to Module 3.
 - [ ] Successful path highlighting does not hide other recorded branches.
 - [ ] The separate linear hierarchy shows source, every intermediate article and destination, exact captured link labels/URLs/contexts and truthful path click count. It contains no backtracking.
 - [ ] Multiple-route test shows the first DFS route, even if a shorter route exists; no “shortest” or “only route” label.
 - [ ] Zero-click, invalid, limit, exhaustive, incomplete, cancelled, reconnecting and expired states communicate accurate status and preserve the relevant recorded result.
-- [ ] Long or wide trees and deep paths remain inspectable through bounded loading/pagination; no full-graph rendering.
+- [ ] The graph renders a bounded first window of at most 100 nodes; the backend retains complete tree/history records. Deep path presentation remains paged and no full graph is rendered.
 - [ ] Desktop and mobile widths have no unwanted horizontal page overflow, clipping or overlapping controls; keyboard and reduced-motion behavior pass checks.
 - [ ] Text, states, focus and essential graph marks pass contrast/accessibility review; no meaning is color-only.
 - [ ] Runtime searches use Live Wikipedia only; internal mock/fixture providers are reachable only through automated test injection and never through the frontend or public API.
-- [ ] UI implements PRD v1.4 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
+- [ ] UI implements PRD v1.6 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
 
 ## 13. Approved design decisions and change control
 
@@ -378,9 +361,9 @@ The project owner explicitly approved adaptive light/dark theme, vertical result
 | Decision | Approved design |
 |---|---|
 | Overall visual style | Minimal graph-first developer workspace that automatically adapts to system light/dark preference. |
-| Result arrangement | Top-down branching exploration tree with side inspector on desktop, then a separate full-width vertical exact path below; jump links between both. Neither primary result is hidden in a tab. |
-| Node interaction | Expand/collapse recorded branches, select node to inspect all outgoing options and status, pan/zoom, focus source/current/found path. |
-| Traversal animation | Event-driven animated visits and brief labelled amber DFS return cues, with persistent ordered event history and an equivalent reduced-motion experience; no fake events or claim of a reverse hyperlink. |
+| Result arrangement | Full-width top-down branching exploration tree, then a separate full-width vertical exact path; retain the path jump link. No visible side inspector, article list or history panel in Module 1. |
+| Node interaction | Select accessible graph nodes, pan/zoom, follow current article, and focus source/current/found path. Retain option inspection state for the Module 3 view. |
+| Traversal animation | Event-driven animated visits and brief labelled amber DFS return cues; ordered history remains in backend records and the existing API, without a visible history panel. |
 | Exact path | Vertical source-to-destination rail with numbered actual click steps and observed hyperlink labels/URLs. |
 
 This is the approved version 1.0 design baseline. The implementation must preserve these choices and satisfy the approved PRD and architecture. Dimensions, timing and color tokens may be refined for measured responsiveness and accessibility without changing the approved experience. Any material design or scope change requires owner approval and documentation in affected files. Exact implementation details and task order follow in RULES.md and TASKS.md. No application code has been written.
@@ -400,6 +383,48 @@ The existing search form has a compact traversal-mode selector with **Strict DFS
 
 In Guided mode the existing article option inspector retains original hyperlink order and displays each candidate's guided priority rank, numeric score and available reasons (canonical destination match, exact title/label, title similarity, keyword overlap, label similarity and local context overlap). A guided rank is distinct from DOM `orderIndex`; no low-score option is hidden. Strict mode communicates original-order traversal and does not show fabricated relevance evidence. The selected mode is visible in run results and uses the existing accessible labels, adaptive theme and responsive behavior.
 
+## 17. Owner-approved Module 1 interface restructuring
+
+On 2026-12-22, the owner approved a staged interface update. This section supersedes the earlier visible inspector, text/tree-list and activity/history-panel layouts described above. The tree now uses the entire content width and a taller responsive canvas. The permanent inspector, accessible article list and visible traversal/backtracking history section are removed. Search controls, metrics, exact path, theme, responsive styling, React Flow, minimap, zoom/pan/focus controls and follow-current remain.
+
+Graph node buttons retain keyboard focus, article/depth/status accessible names, and selected state. Selecting a node still updates its selected ID and triggers the existing option request; the inspector markup, types, option pagination and Guided rationale remain hidden and available for the future Module 3 view. Backend tree/options/history and SSE contracts are unchanged. Event processing and backtracking records still drive graph states and return cues. The current visible graph is a first window of 100 nodes; the removed article list had provided a UI paging affordance, so later approved work must decide how to navigate deeper recorded tree windows.
+
+UI Module 2 was later authorized and is complete; see §18. UI Module 3 full-screen inspection remains unstarted and requires separate authorization.
+
 ## 16. Module 5 final UI verification
 
 The existing design was kept unchanged through final integration. Playwright verified Strict and Guided mode, actual fixture-backed progress/tree/path rendering, guided priority explanation, light/dark theme adaptation, mobile layout and reduced-motion behavior, truthful zero-click and budget-limited outcomes, cancellation with retained partial results, and starting a new search after cancellation. Rendered source and snapshot labels remain driven by recorded article/link provenance; the live benchmark additionally verified that all five Guided-found paths matched their corresponding stored hyperlink options and source snapshot records. No source selector, unrelated UI control or second frontend traversal was added.
+
+## 18. Owner-approved UI Module 2 — exploration tree and theme
+
+Use the finalized top-down hierarchical exploration tree with oval article nodes and dashed smooth Bézier parent/child edges. Preserve original first-visit sibling ordering. Do not add a competing tree design, visible inspector, article list, or history panel. The canvas continues to display only the existing first 100 recorded nodes; it does not silently page or change the cap.
+
+Live node entry is a brief eased fade/translate/scale cue. Actual forward edges and recorded DFS returns use short dashed-stroke travel cues; the return is labelled “DFS return” and is not a reverse Wikipedia link. Source, destination, current, visited, failed and backtracked states have separate text labels and status colors. Selecting a node adds a focus ring while preserving its traversal-state fill. Reduced-motion settings remove animation without delaying or changing backend events.
+
+Dark is the default theme. The header offers an accessible Light theme/Dark theme toggle; explicit selection is persisted under `localStorage['wikipath-theme']` and restored on reload. The OS color preference does not override it. Shared semantic tokens adapt page and panel surfaces, inputs, status/outcome cards, React Flow canvas, oval nodes, Bézier edges, minimap, controls, attribution and background dots. Switching themes preserves the active search, current selection, exact path, counters and viewport state.
+
+Verification uses deterministic fixture-backed Playwright journeys for both themes, localStorage reload persistence, contrast, React Flow surfaces and controls, node selection, retained path/statistics, reduced motion and mobile layout. The existing synthetic 100,000-node fixture verifies that only 100 nodes are positioned; the measured isolated layout case took 26 ms. The deep tree has no visible window navigation; remaining evidence is available from existing paged APIs.
+
+## 19. Owner-approved UI Module 3 — full-screen article inspector
+
+### Interaction and state
+
+- Selecting a visible oval article node with a pointer or native Enter/Space activation opens a full-viewport inspector. The main result tree and current run stay mounted underneath; the inspector is not a permanent panel or a new page.
+- When opened, capture the React Flow `x`, `y`, and `zoom` plus the initiating article button. Freeze any active viewport animation and turn follow-current off for this manual inspection. On close, first allow layout/scroll restoration to settle, restore the captured viewport with no animation, then restore focus to the initiating node.
+- The close button has an accessible name. Escape closes the dialog. Move initial focus to Close, trap Tab and Shift+Tab inside the dialog, set the underlying application inert, and contain inspector scrolling. Do not close when the user clicks article links.
+- Changing the inspected article through a recorded parent/child relationship keeps the inspector open, resets only that article's option query/filter/page, and reads that node's existing options.
+
+### Information and option list
+
+- Show canonical title and URL, a direct Open on Wikipedia link, traversal depth/status, parent, observed hyperlink count, visited-child count, extraction state, article and observation source, and snapshot where available.
+- Show parent-child relationships only from recorded parent IDs. Relationship controls can select another node already present in the loaded tree. If a referenced parent or child is outside the first 100 loaded nodes, explain the window boundary instead of inventing details. Keep incoming option identity factual; do not fabricate an observed label.
+- Read options from the existing cursor-paged run endpoint. Preserve `orderIndex` for default display and append pages without reordering. The initial view renders five options per page; cursor requests continue when the user reaches the next stored page.
+- Search labels, target references, known loaded target titles and context. Search and status filtering request remaining pages from the run record so a match is not missed after page one. These are same-origin recorded-data reads, not Wikipedia requests. Visited means `child_visit` or `already_visited`; the actual backend status remains visible beside the plain-language visited/not-visited indicator.
+- Render Guided rank, score and reasons only when the selected run is Guided and its option record contains `relevance`. Never synthesize unavailable scores or target identities. Explain unavailable or partial extraction accurately.
+- Provide loading, retryable error, no-observation/empty, and no-search-match states. Preserve query, filter, and displayed page during SSE/tree refreshes. A refresh may update recorded option states but must not pause or change DFS.
+
+### Responsive and theme behavior
+
+Use a full-height themed surface, sticky header and scrollable content with a restrained max-width information area. Stack article and relationship cards on narrow viewports; keep fields and option evidence readable without horizontal overflow. Reuse existing semantic theme tokens, focus styling and reduced-motion preferences. The inspector must retain contrast and keyboard access in both light and dark modes.
+
+Verification: deterministic E2E fixtures cover mouse and keyboard opening, Escape and button close, focus trap and restoration, viewport/zoom restoration, accurate article and relationship data, option order and backend pagination, cross-page search, visited filters, both themes, active traversal updates and no direct Wikipedia request. The fixture API and Vite app use dedicated ports with Playwright reuse disabled; if either port is occupied, startup fails instead of attaching to an unrelated app. The 100-node canvas cap and oval/Bézier tree remain unchanged.

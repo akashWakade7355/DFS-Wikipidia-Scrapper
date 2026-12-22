@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 1.7 |
-| Status | M7 and Modules 1–5 implemented and verified |
+| Version | 2.0 |
+| Status | M7, performance Modules 1–5 and post-release UI Modules 1–3 verified |
 | Scope | P0 English Wikipedia source-to-destination Strict DFS and Guided DFS |
-| Baselines | PRD.md v1.5; ARCHITECTURE.md v1.5; DESIGN.md v1.3; RULES.md v1.2 |
+| Baselines | PRD.md v1.8; ARCHITECTURE.md v1.8; DESIGN.md v1.6; RULES.md v1.5 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 core tasks and Modules 1–5 complete |
-| Current milestone | Module 5 and final Git integration complete; wait before public deployment |
-| Start authorization | GRANTED — T01–T30, Modules 1–5 and final main integration; public deployment not authorized |
+| Current implementation progress | 30/30 core tasks, performance Modules 1–5 and post-release UI Modules 1–3 complete |
+| Current milestone | Post-release UI Module 3 complete; wait for approval before UI Module 4 |
+| Start authorization | GRANTED — T01–T30, performance Modules 1–5, final main integration and UI Modules 1–3; no UI Module 4 or public deployment authorization |
 
 ## 1. Purpose and execution policy
 
@@ -449,3 +449,55 @@ Owner authorization: validate the completed Strict and Guided DFS implementation
 The bounded hybrid sample found 5/8 routes with Guided and 0/8 with Strict; all Strict outcomes were incomplete except Python → Machine learning, which reached its 100-article limit. Kiwix-only resolved both pair inputs for 1/8 sample pairs; Guided found that Python → Machine learning route, while Strict reached the limit. In the paired cold hybrid aggregate, Guided reduced mean duration from 9.50 s to 6.72 s, Kiwix requests from 257 to 37 (85.6%), and Wikipedia API requests from 56 to 40 (28.6%), while scoring averaged 16.3 ms per run. The observed 5/8 result is a small current-Wikipedia sample and does not generalize. Three Guided hybrid pairs and seven Kiwix-only pairs remained incomplete; incomplete is not global unreachability. See PERFORMANCE.md for every pair and the source coverage caveats.
 
 The production readiness recommendation is **local-only**. The owner subsequently authorized final integration: Module 5 was committed and pushed, and `performance-optimization` was fast-forwarded into `main`. The feature branch remains preserved. Public deployment still needs separate owner approval.
+
+## 17. Post-release UI Module 1 — interface restructuring (complete, 2026-12-22)
+
+Owner authorization: remove the visible article inspector, accessible article list, and traversal/backtracking history panel; give React Flow the full content width and a taller responsive canvas; preserve graph keyboard access, existing results, and backend evidence. This is separate from the older performance Module 1 Kiwix prototype.
+
+- [x] Review AGENTS.md and current PRD, ARCHITECTURE, DESIGN, RULES, TASKS and MEMORY; inspect the clean starting branch and run the baseline browser suite (7/7 passed).
+- [x] Remove the visible inspector column and list/history presentations while retaining selected-node state, option fetching, inspector markup and option/relevance rendering logic for a future approved Module 3 view.
+- [x] Keep the React Flow tree full-width; increase canvas height responsively; preserve minimap, pan, zoom, fit/focus controls, follow-current behavior, source/path highlighting and exact navigation path.
+- [x] Add article, depth and status labels plus `aria-pressed` to graph-node buttons. Verify keyboard node selection and follow-current state in Playwright.
+- [x] Keep backend tree/options/history endpoints, SSE event processing, recorded backtracking, traversal state, path reconstruction, source provenance, API contracts and all traversal algorithms unchanged.
+- [x] Update product, architecture, design, rules, task and memory documents to record the staged UI change and later-module dependencies.
+- [x] Verify fixture-backed strict/guided paths, preserved API option/history evidence, cancellation/restart, themes, viewport controls, responsive canvas width/height, no horizontal overflow and no browser console/page errors.
+- [x] Final checks passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 151 tests**), `npm run test:e2e` (**7 tests**), `npm run build` and `git diff --check`. Build retains two dependency annotation notices and the existing Vite warning (534.23 kB minified; 166.82 kB gzip).
+
+Changed files: `frontend/src/main.tsx`, `frontend/src/style.css`, `tests/e2e/smoke.spec.ts`, `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/RULES.md`, `docs/TASKS.md` and `docs/MEMORY.md`. No live Wikipedia requests, backend changes, algorithm changes, commits or pushes were made.
+
+Known at the Module 1 closeout: the graph displayed only the first 100-node window, and removing the list removed its visible paging control. The later owner-authorized UI Module 2 retained that cap and the first-visit layout. Full tree and ordered event records remain available from their existing APIs. UI Module 3 may restore inspection through a full-screen view only after approval.
+
+## 18. Post-release UI Module 2 — Exploration Tree Redesign & Theme Support (complete)
+
+Owner authorization: continue on `ui-ux-improvements`, preserve UI Module 1, apply the finalized oval nodes, dashed smooth Bézier edges and hierarchical tree, add event-driven traversal/backtracking animation and a complete explicit light/dark theme toggle, and keep the existing 100-node canvas cap. No UI Module 3 work is authorized.
+
+- [x] Review AGENTS.md and current project documentation; inspect the existing UI Module 1 state and keep its hidden inspector, article list and history panel hidden.
+- [x] Apply the finalized oval node shape and smooth dashed Bézier first-visit edges while preserving first-visit hierarchy and the existing layout algorithm.
+- [x] Keep source, destination, current, visited, failed and backtracked states text-labelled and visually distinct; retain actual visit/return cues and reduced-motion behavior.
+- [x] Add dark-default and light theme palettes, labelled toggle, localStorage persistence, and React Flow canvas/node/edge/minimap/control/attribution adaptation. Theme changes retain run, selected node, exact path and metrics.
+- [x] Preserve responsive layout, accessible node selection, path, stats, follow-current, and the 100-node display cap. No DFS, provider, cache, database, API contract or shared type changed.
+- [x] Measure the existing 100,000-node synthetic layout test: it lays out exactly 100 nodes in 26 ms in the observed isolated run; the display cap was not changed.
+- [x] Verify default and saved themes, OS-theme independence, palette contrast, React Flow colors, path/state retention and mobile behavior using deterministic fixtures.
+- [x] Final checks passed: `npm run format:check`, Markdown Prettier check, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 151 tests**), `npm run test:e2e` (**8 tests**), `npm run build` and `git diff --check`. Build output: 536.12 kB minified / 167.42 kB gzip, plus two upstream Zod annotation notices and the existing Vite 500 kB chunk warning.
+
+Changed files: `frontend/src/main.tsx`, `frontend/src/style.css`, `tests/e2e/smoke.spec.ts`, `package.json`, `playwright.config.ts`, `README.md`, `AGENTS.md`, and `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/RULES.md`, `docs/TASKS.md`, `docs/MEMORY.md`, and `docs/PERFORMANCE.md`.
+
+Limitation: only the first 100 recorded articles render in the tree. Deep-run nodes and ordered history remain available through existing paged APIs but have no visible tree-window navigation after Module 1 removed the list. Module 3 inspector work is recorded below. No commit or push was made.
+
+## 19. Post-release UI Module 3 — Full-Screen Article Inspector (complete)
+
+Owner authorization: continue on `ui-ux-improvements`, preserve UI Modules 1–2, add a full-screen article inspector using existing node/options records, and stop before UI Module 4. Do not commit or push. No backend, DFS, provider, caching, SQLite, API contract or shared type changes.
+
+- [x] Open from every visible node using click or native Enter/Space activation. Keep the canvas mounted and active search state intact. Make the underlying application inert while open; add named close and Escape support, focus entry/trapping, and focus/viewport/zoom restoration.
+- [x] Display recorded canonical article title/URL, depth/status, parent, observed-option and visited-child counts, extraction state, article/observation provenance and snapshot, and parent/child relationships from loaded tree records. Identify nodes outside the 100-node tree window without inventing details.
+- [x] Use the existing same-origin paged options route. Preserve extraction order, support five-item UI pagination, search across stored option pages, visited/not-visited filtering and actual option status. Render Guided score/rank/reasons only when present. Include loading, retryable error, empty and no-match states.
+- [x] Preserve live search during inspection. Tree updates refresh recorded article information without closing the inspector; option refreshes read stored evidence only. No Wikipedia request is made to open, search or filter an inspector.
+- [x] Keep the existing dark/light theme and responsive design. The modal uses current semantic tokens and fits narrow layouts.
+- [x] Add deterministic E2E coverage using a dedicated fixture API and web port pair (`3103`/`5179`) with Playwright server reuse disabled. Existing port `5175` was observed occupied before testing; the new fixture ports were checked free. A 60-option fixture proves backend cursor paging and cross-page search without an external Wikipedia call.
+- [x] Focused E2E verification passed for keyboard open, modal details and relationships, order/pagination/search/filter, Escape, focus and viewport restoration, theme, and inspection during a fixture traversal. Full suite results are recorded after final verification.
+- [x] Final verification passed: `npm run format:check`; Prettier check for README, AGENTS and current docs; `npm run lint`; `npm run typecheck`; `npm test` (**20 files / 151 tests**); `npm run test:e2e` (**11/11 Playwright journeys**); `npm run build`; and `git diff --check`. The fixture suites used loopback API `3103` and web `5179` with server reuse disabled and made no Wikipedia requests.
+- [x] Production build passed with a **545.41 kB minified / 169.60 kB gzip** frontend JavaScript bundle. The existing Vite 500 kB chunk warning and two upstream Zod annotation notices remain; no chunk-splitting or unrelated optimization was attempted.
+
+Changed files in this milestone: `frontend/src/main.tsx`, `frontend/src/style.css`, `tests/e2e/server.ts`, `tests/e2e/smoke.spec.ts`, `package.json`, `playwright.config.ts`, `README.md`, `AGENTS.md`, and `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/RULES.md`, `docs/TASKS.md`, `docs/MEMORY.md`, and `docs/PERFORMANCE.md`. No backend or shared-contract file changed.
+
+Known limitations: the inspector can be opened only for nodes in the existing first 100 visible canvas records. Parent/child navigation in the dialog uses nodes in that same loaded tree page. Searching or status-filtering can load all stored option pages for the selected article into client memory; the endpoint and run store remain bounded. Article URLs intentionally open Wikipedia only when the user activates the explicit link. No commit or push was made.

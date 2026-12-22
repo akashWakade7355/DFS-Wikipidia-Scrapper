@@ -4,8 +4,8 @@
 |---|---|
 | Project | WikiPath — Wikipedia Graph Explorer |
 | Document | PRD.md |
-| Version | 1.5 |
-| Status | Modules 1–5 owner-authorized and validated; local-only readiness |
+| Version | 1.8 |
+| Status | Performance Modules 1–5 and UI Modules 1–3 complete; awaiting UI Module 4 approval; local-only readiness |
 | Project owner | The student building WikiPath |
 | Primary algorithm | Depth-First Search (DFS) |
 | Initial test | Film → Marvel Comics |
@@ -293,3 +293,30 @@ The owner authorized final integration and production-readiness validation after
 - Final real-world validation uses a bounded eight-pair sample and reports observed outcomes only. Guided found 5/8 hybrid sample routes and Strict found 0/8 under the same 100-article budget and eight-API-request cap. The local-only sample resolved both inputs for 1/8 pairs; its Guided run found that route and its Strict run reached the 100-article limit. These are snapshot-specific sample results, not general success guarantees.
 - The application is production-startable as a local loopback process, but public hosting and deployment remain out of scope and require separate owner approval. Kiwix, Live Wikipedia, SQLite cache and their source/snapshot evidence remain optional/configuration-dependent as defined by the architecture.
 - The final UI, operational failure cases, documentation, automated suites and production start path are verified in [PERFORMANCE.md](PERFORMANCE.md), [TASKS.md](TASKS.md) and [MEMORY.md](MEMORY.md). Final integration into `main` was separately authorized and completed; public deployment is not authorized.
+
+## 15. Owner-approved amendment — Module 1 interface restructuring
+
+On 2026-12-22, the owner authorized a presentation-only restructuring of the existing results workspace. This amendment supersedes the visible inspector, accessible article list and activity/history-panel requirements in §§8 and 10 while preserving the underlying product records and API contracts.
+
+- The React Flow DFS exploration tree is the full-width primary result and uses a taller responsive canvas. The separate exact navigation path, search controls, statistics, source labels, cancellation, follow-current option, minimap and viewport controls remain available.
+- The permanent article inspector, expandable accessible article list, and visible traversal/backtracking history panel are removed from the current interface. Graph nodes and essential controls retain native keyboard interaction and accessible labels.
+- Recorded nodes, selected-node state, option retrieval, guided relevance evidence, ordered traversal events and backtracking evidence remain in application state and the existing API. The inspector rendering and option logic are retained but hidden until separately authorized Module 3 interface work; no backend endpoint or contract changes are part of this amendment.
+- The current canvas renders a bounded first window of up to 100 recorded articles. Removing the list also removes its visible paging affordance; a future module may restore bounded tree navigation under its own approved scope. The full recorded tree and history remain available through existing API routes.
+- At the time of this amendment, UI Module 2 and Module 3 were not authorized. The later UI Module 2 amendment below supersedes that staged state. Module 3 full-screen article inspection still requires owner approval.
+
+## 16. Owner-approved amendment — UI Module 2 tree and theme
+
+The owner authorized Module 2 on the `ui-ux-improvements` branch. Preserve the Module 1 full-width results workspace and use the previously finalized oval article nodes, dashed smooth Bézier edges, and hierarchical DFS tree. Do not introduce another graph design or restore the inspector, article list, or history panel.
+
+- Keep Strict/Guided mode, the exact path, search controls, statistics, follow-current behavior, node selection, responsive layout, and accessibility. Actual visit and return events drive smooth forward-entry and backtracking cues; source, destination, current, visited, failed, and backtracked states remain visibly and textually distinct.
+- Dark mode is the explicit default. A labelled theme control switches between complete dark and light palettes and saves the selection in `localStorage`. The selected theme does not follow or change with the operating-system preference and does not reset an active search.
+- Preserve the existing 100-node canvas window and hierarchical layout. The full tree and ordered event evidence remain available through existing API pages; this amendment does not add a tree pager or alter backend records, DFS, providers, caches, database, contracts, or shared types.
+- The Module 2 work is frontend-only apart from test-port isolation. Its fixture tests, performance measurement, and limitations are recorded in TASKS.md, PERFORMANCE.md, and MEMORY.md. Module 3 is documented in the later UI Module 3 amendment.
+
+## 17. Owner-approved amendment — UI Module 3 full-screen article inspector
+
+The owner authorized a frontend-only full-screen inspector on `ui-ux-improvements`, preserving the completed Module 1 and Module 2 interfaces. Selecting or keyboard-activating any visible recorded article node opens a full-screen accessible dialog. The tree remains mounted underneath and the active search continues. Close and Escape restore the previous React Flow pan/zoom and focus the initiating graph node.
+
+The dialog shows only recorded article identity and traversal information: canonical title/URL, depth, state, parent, observed hyperlink count, visited-child count, extraction/provenance/snapshot information, and parent/child records represented by loaded nodes. Observed outgoing links come from the existing paged run-options API, remain in original extraction order, and support search, pagination, and visited/not-visited filtering. The actual recorded option status remains visible; Guided score and ranking reasons appear only when the run record includes them. Loading, empty, and API error states are explicit. Inspecting a run does not call Wikipedia, alter DFS, pause or restart the run, or change the 100-node tree window.
+
+The inspector follows both existing themes, supports compact screens, moves focus into the dialog, traps Tab navigation, and returns focus to the selected node. No backend endpoint, DFS algorithm, provider, cache, database, API contract or shared type changed. The existing oval nodes, dashed smooth Bézier edges, hierarchical tree, exact path, statistics and live animations remain.

@@ -45,11 +45,47 @@ const slowSource: FixtureArticle = {
   })),
   delayMs: 10_000,
 };
+const inspectorSource: FixtureArticle = {
+  identity: {
+    ...sourceFixture.identity,
+    pageId: 'inspector-source',
+    title: 'Inspector source',
+    canonicalUrl: 'https://en.wikipedia.org/wiki/Inspector_source',
+    requestedReference: 'Inspector source',
+  },
+  options: Array.from({ length: 60 }, (_, index) => {
+    const targetTitle =
+      index === 0 ? 'Destination' : `Inspector option ${index + 1}`;
+    const canonicalPart = encodeURIComponent(targetTitle.replaceAll(' ', '_'));
+    return {
+      ...sourceFixture.options[0]!,
+      optionId: `inspector-source:${index}`,
+      sourceId: 'inspector-source',
+      orderIndex: index,
+      originalHref: `/wiki/${canonicalPart}`,
+      safeClickUrl: `https://en.wikipedia.org/wiki/${canonicalPart}`,
+      observedLabel:
+        index === 59
+          ? 'Needle article link'
+          : index === 0
+            ? 'Visited article link'
+            : `Inspector link ${index + 1}`,
+      targetReference: targetTitle,
+      targetPageId: index === 0 ? '5' : null,
+      status: 'pending',
+    };
+  }),
+};
 const manager = new SearchManager({
   liveEnabled: true,
   liveSettingsStatus: 'validated',
   createProvider: () =>
-    new FixtureProvider([...backtrackingFixture, guidedSource, slowSource]),
+    new FixtureProvider([
+      ...backtrackingFixture,
+      guidedSource,
+      slowSource,
+      inspectorSource,
+    ]),
 });
 const app = createApp({ manager });
 const host = '127.0.0.1';

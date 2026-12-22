@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | RULES.md |
-| Version | 1.2 |
-| Status | Approved baseline with owner-authorized Modules 4–5 amendments |
-| Product baseline | PRD.md v1.5 |
-| Architecture baseline | ARCHITECTURE.md v1.5 |
-| Design baseline | DESIGN.md v1.3 |
+| Version | 1.5 |
+| Status | Approved baseline with owner-authorized performance and UI Modules 1–3 |
+| Product baseline | PRD.md v1.8 |
+| Architecture baseline | ARCHITECTURE.md v1.8 |
+| Design baseline | DESIGN.md v1.6 |
 | Applies to | All human and AI-assisted MVP development |
 
 ## 1. Purpose
@@ -110,9 +110,9 @@ Policy reference for implementation-time review: https://foundation.wikimedia.or
 
 ## 8. Frontend design and accessibility rules
 
-- Follow DESIGN.md v1.0. Automatically use the system light/dark preference, including changes while open, without resetting search state. Use shared semantic style tokens and accessible contrast.
-- Display the top-down, ordered React Flow DFS tree prominently with a node inspector; place the separate full-width vertical navigation path below. On narrow screens stack the inspector and keep both sections available. Do not hide either primary result in an alternate tab.
-- Draw only actual first-visit child edges. Distinguish observed option counts, pending/skipped/failed options and collapsed/unvisited branches without inventing visits. Inspect recorded link evidence and actual backtrack history. Provide keyboard-friendly text/list alternatives.
+- Follow the current DESIGN.md v1.5 baseline. Dark is the explicit default; the accessible light/dark toggle persists its choice in localStorage and does not track operating-system appearance. Theme changes preserve search state. Use shared semantic style tokens and accessible contrast.
+- Display the top-down, ordered React Flow DFS tree prominently at full content width; place the separate full-width vertical navigation path below. Under the owner-approved Module 1 interface amendment, the permanent inspector, visible article list and visible history panel are removed. Keep selection/option logic and backend APIs for the future Module 3 inspector; do not restore a visible substitute in Module 1.
+- Draw only actual first-visit child edges. Distinguish observed option counts and node statuses without inventing visits. Keep ordered backtrack records in backend history and drive only actual graph return cues. Graph-node buttons and essential controls must remain keyboard accessible with meaningful labels; the owner-approved amendment removes the article-list alternative from the current UI.
 - Animate actual backend events in order: node entry, forward edge, option state, labelled DFS return, failure or final route highlight. A skipped/cycle link cannot create a duplicate node. Do not fabricate reverse links, fake waiting activity, artificially slow DFS for animation, or let animation mutate authoritative data.
 - Honor reduced-motion with equivalent instant state changes. Avoid forced pan while the user is inspecting nodes. Batch visual work, preserve complete ordered event history, and use bounded graph windows and paged/virtualized lists.
 - Maintain labelled mandatory URL inputs, validation, controls, truthful counters, waiting/reconnecting/expired/error states and actionable text. Graph color alone must never communicate state. Preserve keyboard focus, readable typography and responsive layout.
@@ -156,7 +156,7 @@ A task is done only when its approved acceptance criteria are satisfied, code is
 
 The MVP is ready for owner review only when:
 - Both inputs are required, strict DFS is correct, and all terminal states are truthful.
-- The branching exploration tree, recorded options and backtrack history, and separate exact navigation hierarchy satisfy their acceptance criteria.
+- The branching exploration tree, recorded options and backtrack history remain correct in backend/API evidence, and the separate exact navigation hierarchy satisfies its acceptance criteria. Apply the current owner-approved visibility amendment to the tree, inspector and history UI.
 - Real SSE progress, cancellation, memory limits, source handling, accessible adaptive design and responsive behavior are verified.
 - The deterministic 100,000-node fixture test and permitted small live smoke test are documented, with no unsupported promise of live-scale success.
 - Setup instructions and required environment settings are reproducible, and unresolved material defects or safety issues are disclosed.
@@ -202,3 +202,28 @@ This is the approved development rules baseline, with the Module 4 amendment bel
 ## 15. Owner-approved Module 5 completion rules
 
 Module 5 final verification followed the existing evidence and safety rules without relaxing them. Its live sample used canonical article identities, matching cold caches, a 100-article traversal budget, an eight-request-per-run cap and the existing serial Wikimedia scheduler. A terminal incomplete or limit-reached result is not an unreachable claim. A Found path is accepted only after each transition is checked against its recorded option, original hyperlink evidence and source observation provenance. Automated reliability tests remain deterministic; live results are documented as a bounded snapshot, not a universal guarantee. The owner later authorized and completed the main-branch fast-forward. Public deployment remains separately approval-gated.
+
+## 16. Owner-approved Module 1 interface rules
+
+- Keep the React Flow canvas full-width and responsively taller. Preserve the exact path, search controls, metrics, theme, minimap, pan/zoom/fit/focus controls and follow-current behavior.
+- Remove the visible permanent inspector, expandable article list and traversal/backtracking history panel. Keep selection state, inspector option retrieval/rendering logic, source/snapshot evidence, event processing, backend tree/options/history APIs and backtracking records unchanged.
+- Graph nodes and essential controls remain keyboard accessible and labelled. Do not add the Module 3 full-screen inspector or Module 2 node/edge/layout changes until separately authorized.
+- Update the UI tests and project docs to distinguish hidden presentation from retained backend evidence. Test without live Wikipedia requests where fixtures suffice.
+
+## 17. Owner-approved UI Module 2 rules
+
+- Preserve the exact approved oval-node, dashed smooth Bézier edge, hierarchical tree design. Do not introduce alternate graph designs or restore the inspector, article list, or history panel.
+- Keep live visit and recorded return animations event-driven. Clearly distinguish source, destination, current, visited, failed, and backtracked articles with text and visual cues. Respect reduced-motion settings.
+- Dark mode is the default. Theme selection must be explicitly labelled, persisted in localStorage, independent of OS theme changes, and applied to all React Flow elements without resetting a run.
+- Preserve the existing 100-node display cap, exact path, stats, controls, follow-current behavior, accessibility, and responsive layout. Do not modify DFS algorithms, providers, caches, database, API contracts, or shared types.
+- Use deterministic local fixtures for unit/integration and Playwright coverage in both themes. Keep E2E frontend/API ports isolated from other local app processes; do not allow an existing server to turn fixture tests into live searches.
+- Measure and report bounded large-tree layout behavior without changing the display cap. Update current documentation only after commands and outcomes have been observed. Do not commit or push without owner authorization.
+
+## 18. Owner-approved UI Module 3 rules
+
+- Open one full-screen modal inspector from any visible node by pointer or native keyboard activation. Keep the tree/search mounted; do not add a permanent side panel or alter the 100-node display window.
+- Use existing backend tree and paged option records only. Do not add endpoints, shared contracts, providers, external Wikipedia requests, traversal changes or fabricated article, option, score, relationship or provenance evidence.
+- Preserve option extraction order. Search and visited/not-visited filters must search all recorded option pages when needed; distinguish actual backend status from the plain-language visited indicator. Guided score/rationale is optional evidence and appears only when present on Guided records.
+- Provide canonical article identity, depth/status, parent/recorded children, observed-link and visited-child counts, provenance/snapshot and explicit Open on Wikipedia action. State when a relationship is outside the loaded tree window or extraction data is unavailable.
+- Move focus into the modal, contain Tab/Shift+Tab, close with Escape or a named control, inert the underlying application, restore the original viewport/zoom and focus on close, and preserve live run state and option query/filter/page during updates. Support current light/dark themes and responsive layouts.
+- Test modal focus, exact viewport restoration, data accuracy, option pagination/search/filter, active traversal, both themes and error/empty/loading states with deterministic fixtures. Use isolated dedicated web/API ports and disable reuse of pre-existing servers. No UI Module 4, commit or push is authorized by this amendment.

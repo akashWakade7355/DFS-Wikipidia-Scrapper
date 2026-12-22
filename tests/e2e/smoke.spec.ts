@@ -34,6 +34,35 @@ test('requires both valid English Wikipedia article URLs', async ({ page }) => {
   await expect(start).toBeDisabled();
 });
 
+test('uses dark by default and persists the explicit theme preference', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await expect(
+    page.getByRole('button', { name: 'Switch to light theme' }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('wikipath-theme')))
+    .toBe('light');
+  await page.reload();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  await expect(
+    page.getByRole('button', { name: 'Switch to dark theme' }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+});
+
 test('does not offer a fixture fallback when Live Wikipedia is unavailable', async ({
   page,
 }) => {
@@ -73,6 +102,11 @@ test('does not offer a fixture fallback when Live Wikipedia is unavailable', asy
 test('runs a fixture-backed search and shows progress, tree and exact path', async ({
   page,
 }) => {
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
   await page.goto('/');
   await page
     .getByLabel('Source article URL')
@@ -80,7 +114,16 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await page
     .getByLabel('Destination article URL')
     .fill('https://en.wikipedia.org/wiki/Destination');
+  const startResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/runs') &&
+      response.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: 'Start search' }).click();
+  const startResponse = await startResponsePromise;
+  const { job } = (await startResponse.json()) as {
+    job: { jobId: string };
+  };
 
   await expect(
     page.getByRole('heading', { name: 'DFS exploration tree' }),
@@ -88,14 +131,77 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await expect(
     page.getByText('Destination found', { exact: true }).first(),
   ).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.history ol')).toContainText(
-    'Visited Source at depth 0',
+  await expect(page.locator('.article-inspector')).toHaveCount(0);
+  await expect(page.locator('.tree-list, .history')).toHaveCount(0);
+  const selectedNode = page
+    .locator('.article-node')
+    .filter({ hasText: 'First branch' });
+  await expect(
+    page.getByRole('group', { name: /First branch, level 2,/ }),
+  ).toBeVisible();
+  const followCurrent = page.getByLabel('Follow current article');
+  await expect(followCurrent).not.toBeChecked();
+  await expect(selectedNode).toHaveAttribute(
+    'aria-label',
+    /First branch, level 2,/,
   );
-  await expect(page.locator('.history ol')).toContainText(
-    'DFS return: Dead end',
+  await selectedNode.click();
+  await expect(selectedNode).toHaveAttribute('aria-pressed', 'true');
+  const viewportBeforeInspector = await page
+    .locator('.react-flow__viewport')
+    .getAttribute('style');
+  await expect(
+    page.getByRole('dialog', { name: 'First branch' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Close article inspector' }),
+  ).toBeFocused();
+  await expect(
+    page.getByText('Canonical title', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('First branch', { exact: true }).first(),
+  ).toBeVisible();
+  const fullScreenInspector = await page
+    .locator('.article-inspector')
+    .evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        left: bounds.left,
+        top: bounds.top,
+        width: bounds.width,
+        height: bounds.height,
+      };
+    });
+  expect(fullScreenInspector.left).toBe(0);
+  expect(fullScreenInspector.top).toBe(0);
+  expect(fullScreenInspector.width).toBeGreaterThanOrEqual(390);
+  await page.getByRole('button', { name: 'Close article inspector' }).click();
+  await expect(selectedNode).toBeFocused();
+  await expect(page.locator('.react-flow__viewport')).toHaveAttribute(
+    'style',
+    viewportBeforeInspector!,
   );
-  await expect(page.locator('.history ol')).toContainText(
-    'DFS return: First branch',
+  await expect(followCurrent).not.toBeChecked();
+  const deadEndNode = page
+    .locator('.article-node')
+    .filter({ hasText: 'Dead end' });
+  await deadEndNode.click();
+  const deadEndDialog = page.getByRole('dialog', { name: 'Dead end' });
+  await expect(deadEndDialog).toBeVisible();
+  await expect(deadEndDialog).toContainText(
+    'No recorded hyperlinks are available for this article.',
+  );
+  await page.getByRole('button', { name: 'Close article inspector' }).click();
+  await expect(deadEndNode).toBeFocused();
+  const historyResponse = await page.request.get(
+    `/api/runs/${job.jobId}/history?limit=200`,
+  );
+  const history = (await historyResponse.json()) as {
+    items: { kind: string; nodeId?: string }[];
+  };
+  expect(history.items.some((event) => event.kind === 'branch_returned')).toBe(
+    true,
   );
   await expect(
     page.getByRole('heading', { name: 'Exact navigation path' }),
@@ -119,13 +225,37 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await expect(page.locator('.react-flow__edge.exact-path-edge')).toHaveCount(
     2,
   );
-  await expect(
-    page.getByRole('heading', { name: 'Observed options (2)' }),
-  ).toBeVisible();
-  await expect(page.getByRole('link', { name: 'first branch' })).toBeVisible();
-  await expect(
-    page.getByRole('link', { name: 'second branch', exact: true }),
-  ).toBeVisible();
+  const stateColors = await page.evaluate(() => {
+    const color = (selector: string) => {
+      const node = document.querySelector(selector);
+      return node ? getComputedStyle(node).backgroundColor : null;
+    };
+    return {
+      source: color('.article-node.source-node'),
+      backtracked: color('.article-node.backtracked-node'),
+      destination: color('.article-node.destination-node'),
+    };
+  });
+  expect(new Set(Object.values(stateColors)).size).toBe(3);
+  const treePresentation = await page.evaluate(() => {
+    const node = document.querySelector('.article-node');
+    const edge = document.querySelector(
+      '.react-flow__edge .react-flow__edge-path',
+    );
+    const root = document.documentElement;
+    return {
+      theme: root.dataset.theme,
+      nodeRadius: node ? getComputedStyle(node).borderRadius : '',
+      edgeDash: edge ? getComputedStyle(edge).strokeDasharray : '',
+      edgePath: edge?.getAttribute('d') ?? '',
+    };
+  });
+  expect(treePresentation).toMatchObject({ theme: 'dark', nodeRadius: '50%' });
+  expect(treePresentation.edgeDash).not.toBe('none');
+  expect(treePresentation.edgePath).toContain('C');
+  await expect(page.locator('.react-flow__edge.exact-path-edge')).toHaveCount(
+    2,
+  );
   const visibleDesktopGraph = await page.evaluate(() => {
     const canvas = document
       .querySelector('.flow-wrap')
@@ -147,6 +277,12 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   });
   expect(visibleDesktopGraph).toBe(true);
   await expect(page.locator('.react-flow__minimap')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Zoom In' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Zoom Out' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fit View' })).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom In' }).click();
+  await page.getByRole('button', { name: 'Zoom Out' }).click();
+  await page.getByRole('button', { name: 'Fit View' }).click();
   await expect(
     page.getByText(
       'Strict DFS follows original link order and does not guarantee the shortest path.',
@@ -162,6 +298,203 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await expect(page.getByLabel('Source article URL')).toHaveValue(
     'https://en.wikipedia.org/wiki/Source',
   );
+  expect(consoleErrors).toEqual([]);
+});
+
+test('inspects recorded article details, relationships, links and modal behavior', async ({
+  page,
+}) => {
+  const wikipediaRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).hostname === 'en.wikipedia.org') {
+      wikipediaRequests.push(request.url());
+    }
+  });
+  await page.goto('/');
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/Inspector_source');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Dead_end');
+  await page.getByLabel('Maximum unique articles').fill('2');
+  await page.getByRole('button', { name: 'Start search' }).click();
+  await expect(page.locator('.outcome strong')).toHaveText('Search exhausted', {
+    timeout: 10_000,
+  });
+
+  const sourceNode = page
+    .locator('.article-node')
+    .filter({ hasText: 'Inspector source' });
+  await expect(sourceNode).toBeVisible();
+  const viewportBeforeOpen = await page
+    .locator('.react-flow__viewport')
+    .getAttribute('style');
+  await sourceNode.focus();
+  await sourceNode.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Inspector source' });
+  await expect(dialog).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Close article inspector' }),
+  ).toBeFocused();
+  await expect(
+    dialog.getByText('https://en.wikipedia.org/wiki/Inspector_source'),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole('link', { name: 'Open article on Wikipedia ↗' }),
+  ).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Inspector_source');
+  await expect(dialog.locator('.inspector-details')).toContainText('60');
+  await expect(dialog.locator('.inspector-details')).toContainText(
+    'Visited children',
+  );
+  await expect(dialog.locator('.relationship-children')).toContainText(
+    'Destination',
+  );
+  await expect(
+    dialog.getByRole('link', { name: 'Visited article link' }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 2' }),
+  ).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 6' }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole('link', { name: 'Visited article link' }),
+  ).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Previous' }).click();
+  await expect(
+    dialog.getByRole('link', { name: 'Visited article link' }),
+  ).toBeVisible();
+
+  await dialog.getByLabel('Link status').selectOption('visited');
+  await expect(
+    dialog.getByRole('link', { name: 'Visited article link' }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 2' }),
+  ).toHaveCount(0);
+  await dialog.getByLabel('Link status').selectOption('not-visited');
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 2' }),
+  ).toBeVisible();
+  await dialog.getByLabel('Search observed links').fill('Needle article link');
+  await expect(
+    dialog.getByRole('link', { name: 'Needle article link' }),
+  ).toBeVisible({ timeout: 5_000 });
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 2' }),
+  ).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Close article inspector' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(
+    await page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[role="dialog"]')),
+    ),
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.article-inspector')).toHaveCount(0);
+  await expect(sourceNode).toBeFocused();
+  await expect(page.locator('.react-flow__viewport')).toHaveAttribute(
+    'style',
+    viewportBeforeOpen!,
+  );
+  expect(wikipediaRequests).toEqual([]);
+
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await sourceNode.focus();
+  await sourceNode.press('Enter');
+  const lightPalette = await page
+    .locator('.article-inspector')
+    .evaluate((element) => ({
+      background: getComputedStyle(element).backgroundColor,
+      expected: getComputedStyle(document.documentElement)
+        .getPropertyValue('--page-bg')
+        .trim(),
+    }));
+  expect(lightPalette.background).toBe('rgb(245, 247, 250)');
+  expect(lightPalette.expected).toBe('#f5f7fa');
+  await page.getByRole('button', { name: 'Close article inspector' }).click();
+});
+
+test('keeps the full-screen inspector open while a fixture traversal continues', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/SlowSource');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Destination');
+  await page.getByRole('button', { name: 'Start search' }).click();
+  const sourceNode = page
+    .locator('.article-node')
+    .filter({ hasText: 'SlowSource' });
+  await expect(sourceNode).toBeVisible({ timeout: 10_000 });
+  await sourceNode.click();
+  const dialog = page.getByRole('dialog', { name: 'SlowSource' });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel search' })).toHaveCount(
+    0,
+  );
+  await expect(page.locator('.outcome strong')).toHaveText(
+    'Destination found',
+    { timeout: 15_000 },
+  );
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole('heading', { name: 'SlowSource' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Close article inspector' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Search again' }),
+  ).toBeVisible();
+  await expect(page.locator('.path-panel .path-article')).toHaveCount(3);
+});
+
+test('shows a retryable recorded-options error without leaving the inspector', async ({
+  page,
+}) => {
+  let failOptions = true;
+  await page.route('**/api/runs/*/nodes/*/options*', async (route) => {
+    if (failOptions) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          message: 'Recorded options temporarily unavailable',
+        }),
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto('/');
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/Source');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Destination');
+  await page.getByRole('button', { name: 'Start search' }).click();
+  await expect(
+    page.getByText('Destination found', { exact: true }).first(),
+  ).toBeVisible({ timeout: 10_000 });
+  await page.locator('.article-node.source-node').click();
+  const dialog = page.getByRole('dialog', { name: 'Source' });
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Recorded options temporarily unavailable',
+  );
+  failOptions = false;
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(
+    dialog.getByRole('link', { name: 'first branch' }),
+  ).toBeVisible();
+  await expect(dialog).toBeVisible();
 });
 
 test('guided mode prioritizes a canonical destination and explains its ranking', async ({
@@ -178,7 +511,16 @@ test('guided mode prioritizes a canonical destination and explains its ranking',
   await expect(
     page.getByText(/does not guarantee the shortest path/),
   ).toBeVisible();
+  const startResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/runs') &&
+      response.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: 'Start search' }).click();
+  const startResponse = await startResponsePromise;
+  const { job } = (await startResponse.json()) as {
+    job: { jobId: string };
+  };
 
   await expect(
     page.getByRole('heading', { name: 'DFS exploration tree' }),
@@ -186,12 +528,29 @@ test('guided mode prioritizes a canonical destination and explains its ranking',
   await expect(
     page.getByText('GUIDED DFS', { exact: false }).first(),
   ).toBeVisible();
-  await expect(page.locator('.history ol')).toContainText(
-    'Visited Destination at depth 1',
+  await expect(page.locator('.article-inspector')).toHaveCount(0);
+  const treeResponse = await page.request.get(
+    `/api/runs/${job.jobId}/tree?limit=100`,
   );
-  await expect(page.locator('.option-list')).toContainText(
-    'Guided priority #1 · score 1000/1000 · canonical destination ID',
+  const tree = (await treeResponse.json()) as {
+    items: { nodeId: string; article: { title: string } }[];
+  };
+  const source = tree.items.find(
+    (node) => node.article.title === 'Guided source',
   );
+  expect(source).toBeDefined();
+  const optionsResponse = await page.request.get(
+    `/api/runs/${job.jobId}/nodes/${source!.nodeId}/options?limit=50`,
+  );
+  const options = (await optionsResponse.json()) as {
+    items: { relevance?: { guidedOrder: number; score: number } }[];
+  };
+  expect(
+    options.items.some(
+      (option) =>
+        option.relevance?.guidedOrder === 1 && option.relevance.score === 1000,
+    ),
+  ).toBe(true);
   await expect(page.locator('.path-panel .helper').first()).toContainText(
     'does not guarantee the shortest path',
   );
@@ -200,7 +559,10 @@ test('guided mode prioritizes a canonical destination and explains its ranking',
 test('adapts theme without losing selection and stays accessible on mobile', async ({
   page,
 }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => localStorage.removeItem('wikipath-theme'));
   await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page
     .getByLabel('Source article URL')
     .fill('https://en.wikipedia.org/wiki/Source');
@@ -210,41 +572,104 @@ test('adapts theme without losing selection and stays accessible on mobile', asy
   await page.getByRole('button', { name: 'Start search' }).click();
   await expect(page.locator('.article-node.exact-path-node')).toHaveCount(3);
 
-  const listSummary = page.locator('.tree-list summary');
-  await listSummary.click();
-  const selectedArticle = page.locator('.tree-list button').nth(1);
-  await selectedArticle.focus();
-  await page.keyboard.press('Enter');
+  await expect(page.locator('.tree-list, .history')).toHaveCount(0);
+  await expect(page.locator('.article-inspector')).toHaveCount(0);
+  const selectedArticle = page
+    .locator('.article-node')
+    .filter({ hasText: 'First branch' });
+  await selectedArticle.click();
+  await expect(selectedArticle).toHaveAttribute('aria-pressed', 'true');
   await expect(
-    page.getByRole('heading', { name: 'First branch' }),
+    page.getByRole('dialog', { name: 'First branch' }),
   ).toBeVisible();
+  const inspectorColors = await page
+    .locator('.article-inspector')
+    .evaluate((element) => ({
+      background: getComputedStyle(element).backgroundColor,
+      text: getComputedStyle(element).color,
+    }));
+  expect(inspectorColors.background).toBe('rgb(15, 23, 42)');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.article-inspector')).toHaveCount(0);
+  await expect(selectedArticle).toBeFocused();
 
-  await page.emulateMedia({ colorScheme: 'light' });
-  const lightBackground = await page
-    .locator('html')
-    .evaluate((element) =>
-      getComputedStyle(element).getPropertyValue('--page-bg').trim(),
-    );
-  await page.emulateMedia({ colorScheme: 'dark' });
   const darkBackground = await page
     .locator('html')
     .evaluate((element) =>
       getComputedStyle(element).getPropertyValue('--page-bg').trim(),
     );
+  const metricsBeforeThemeChange = await page
+    .getByRole('region', { name: 'Search statistics' })
+    .innerText();
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const lightBackground = await page
+    .locator('html')
+    .evaluate((element) =>
+      getComputedStyle(element).getPropertyValue('--page-bg').trim(),
+    );
   expect(darkBackground).not.toBe(lightBackground);
-  await expect(
-    page.getByRole('heading', { name: 'First branch' }),
-  ).toBeVisible();
+  await expect(page.locator('.article-node.exact-path-node')).toHaveCount(3);
+  const metricsAfterThemeChange = await page
+    .getByRole('region', { name: 'Search statistics' })
+    .innerText();
+  expect(metricsAfterThemeChange).toBe(metricsBeforeThemeChange);
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('wikipath-theme')))
+    .toBe('light');
+  await expect(selectedArticle).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(selectedArticle).toHaveAttribute('aria-pressed', 'true');
 
   for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
+    if (scheme === 'light') {
+      await page.getByRole('button', { name: 'Switch to light theme' }).click();
+    } else {
+      await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
     await expect
       .poll(() =>
         page
           .locator('.article-node.selected')
           .evaluate((node) => getComputedStyle(node).backgroundColor),
       )
-      .toBe(scheme === 'dark' ? 'rgb(32, 60, 100)' : 'rgb(239, 246, 255)');
+      .toBe(scheme === 'dark' ? 'rgb(63, 44, 31)' : 'rgb(255, 251, 235)');
+    await expect
+      .poll(() =>
+        page
+          .locator('.article-node.selected')
+          .evaluate((node) => getComputedStyle(node).outlineColor),
+      )
+      .toBe(scheme === 'dark' ? 'rgb(147, 197, 253)' : 'rgb(29, 78, 216)');
+    const reactFlowPalette = await page.evaluate(() => ({
+      canvas: getComputedStyle(document.querySelector('.flow-wrap')!)
+        .backgroundColor,
+      minimap: getComputedStyle(document.querySelector('.react-flow__minimap')!)
+        .backgroundColor,
+      edge: getComputedStyle(document.querySelector('.react-flow__edge-path')!)
+        .stroke,
+      controls: getComputedStyle(
+        document.querySelector('.react-flow__controls-button')!,
+      ).backgroundColor,
+    }));
+    expect(reactFlowPalette).toEqual(
+      scheme === 'dark'
+        ? {
+            canvas: 'rgb(17, 27, 44)',
+            minimap: 'rgb(32, 43, 64)',
+            edge: 'rgb(148, 163, 184)',
+            controls: 'rgb(23, 32, 51)',
+          }
+        : {
+            canvas: 'rgb(248, 250, 252)',
+            minimap: 'rgb(241, 245, 249)',
+            edge: 'rgb(100, 116, 139)',
+            controls: 'rgb(255, 255, 255)',
+          },
+    );
     const contrast = await page.locator('html').evaluate(() => {
       const style = getComputedStyle(document.documentElement);
       const parse = (value: string) => {
@@ -401,14 +826,17 @@ test('adapts theme without losing selection and stays accessible on mobile', asy
     return {
       viewport: window.innerWidth,
       page: document.documentElement.scrollWidth,
-      tree: box('.tree-panel')?.top ?? 0,
-      inspector: box('.inspector')?.top ?? 0,
+      treeTop: box('.tree-panel')?.top ?? 0,
+      treeWidth: box('.tree-panel')?.width ?? 0,
+      canvasHeight: box('.flow-wrap')?.height ?? 0,
       path: box('.path-panel')?.top ?? 0,
+      pathWidth: box('.path-panel')?.width ?? 0,
     };
   });
   expect(layout.page).toBeLessThanOrEqual(layout.viewport);
-  expect(layout.tree).toBeLessThan(layout.inspector);
-  expect(layout.inspector).toBeLessThan(layout.path);
+  expect(layout.treeTop).toBeLessThan(layout.path);
+  expect(Math.abs(layout.treeWidth - layout.pathWidth)).toBeLessThanOrEqual(1);
+  expect(layout.canvasHeight).toBeGreaterThanOrEqual(420);
 });
 
 test('shows zero-click and budget-limited outcomes truthfully', async ({
@@ -460,6 +888,10 @@ test('cancels an active backend traversal and keeps its partial tree', async ({
   await expect(page.locator('.article-node')).toHaveCount(1, {
     timeout: 5_000,
   });
+  await expect(page.locator('.article-node.current-node')).toHaveCount(1);
+  await expect(page.locator('.article-node.current-node')).toContainText(
+    'Source · current',
+  );
   await cancelButton.click();
 
   await expect(page.locator('.outcome strong')).toHaveText('Search cancelled', {

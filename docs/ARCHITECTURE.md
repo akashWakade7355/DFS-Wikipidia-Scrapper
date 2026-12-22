@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Document | ARCHITECTURE.md |
-| Version | 1.5 |
-| Status | Module 5 final integration validated; local-only readiness |
-| Requirements baseline | PRD.md v1.5 |
+| Version | 1.8 |
+| Status | Module 5 final integration and UI Modules 1–3 validated; local-only readiness |
+| Requirements baseline | PRD.md v1.8 |
 | Scope | P0 source-to-destination Strict DFS and Guided DFS |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
 
@@ -200,7 +200,7 @@ React is a client of the backend, not the crawler. Keep form state, server run s
 
 - **Search configuration:** required source and destination input, budget indicator/control, known network constraints, explicit Start. No mode picker, no auto-submitted preset. The form remains input-validated even if frontend code is bypassed, because the backend repeats checks.
 - **Live progress:** current article, active path/stack summary (bounded), visits against requested budget, depth, backtracks, elapsed time, latest actual events, waiting/failure explanations and Cancel. Show actual state during connection disruptions; do not animate fabricated visits. Live graph is supporting visual content.
-- **DFS Exploration Tree:** canonical root and first-visit child hierarchy retained after any commenced run; React Flow renders only a bounded set of loaded/expanded nodes and edges. Use deterministic sibling ordering from recorded traversal. A selected-node inspector pages all observed options with status and counts, including unvisited/cycle references. Reference edges are not new visited tree nodes. Provide access to collapsed children and ordered return history, highlighted found path when available, and an accessible text/tree/list alternative. Avoid full graph layout per event; do not load the whole graph merely to display totals. Suggested UI starting window: no more than 100 visible graph nodes and pages of ~50 children/options/events, subject to performance tests and DESIGN.md.
+- **DFS Exploration Tree:** canonical root and first-visit child hierarchy remains in backend records after any commenced run. The current UI renders a bounded first window of up to 100 nodes and actual first-visit edges in a full-width React Flow canvas. Graph node selection, focus controls, follow-current and path highlighting remain active. The permanent inspector, article list and history panel are removed; selecting a visible node opens a full-screen inspector that reads the retained node/options records. Avoid full graph layout per event and preserve the backend's bounded pages.
 - **Exact Navigation Path:** independent ordered linear view; display source, each actual recorded link instruction and next canonical article until destination. Include link provenance or redirect details and clickable safe URLs. For very long paths, use virtualized/paginated list without losing the full reported route, click count or order. When unavailable, clearly explain the run outcome and keep tree inspection available.
 - **Presentation:** desktop, mobile, keyboard, labels/shapes beyond color, reduced-motion support. Graph styling, placement, interaction states, empty/loading/error screens and animation speed will be finalized in DESIGN.md.
 
@@ -306,7 +306,7 @@ The project owner explicitly selected TypeScript for the DFS engine, in-memory i
 |---|---|
 | Stack | React + TypeScript + Vite frontend; Node.js + Express + TypeScript backend; strict iterative DFS in TypeScript; shared contracts in one npm workspace. |
 | Link retrieval | Official MediaWiki Action API for canonical identity and parsed article HTML; Cheerio preserves document anchor order. No arbitrary website scraping. |
-| Graph visualization | React Flow with bounded, ordered DFS tree rendering and a node inspector; separate linear path component. |
+| Graph visualization | Full-width React Flow with a bounded, ordered DFS tree and separate linear path component. Visible nodes open the full-screen recorded article inspector; backend APIs remain authoritative. |
 | Real-time | REST + SSE; single Node service for MVP. |
 | Storage | Bounded in-memory jobs/cache/event log for the initial MVP; no database is required to run searches. An owner-approved post-release amendment permits an optional bounded SQLite article/redirect/complete-observation cache. Run history, jobs and events remain in memory. |
 | Hosting | Local-first, with a single active live run and conservative operational caps. Evaluate persistent Node hosting and public-use safeguards separately. |
@@ -391,4 +391,22 @@ The final integration review retained the existing memory → source/snapshot-sc
 - Dataset and runtime validation do not authorize public deployment. The app has been smoke-tested as a built local loopback app; remote hosting would require a separately approved architecture for authentication, abuse controls, monitoring and applicable data-access/licensing review.
 - The Vite build still emits its existing two dependency annotation notices and a 536.49 kB minified JavaScript chunk warning (167.37 kB gzip). No manual chunk split was applied because it would not reduce total shipped JavaScript and no measured benefit was established.
 
-The exact pair outcomes, source coverage and observed path evidence are in [PERFORMANCE.md](PERFORMANCE.md); full reliability and final verification evidence is in [TASKS.md](TASKS.md) and [MEMORY.md). Final Git integration into `main` was subsequently authorized and completed. Public deployment remains separately approval-gated.
+The exact pair outcomes, source coverage and observed path evidence are in [PERFORMANCE.md](PERFORMANCE.md); full reliability and final verification evidence is in [TASKS.md](TASKS.md) and [MEMORY.md](MEMORY.md). Final Git integration into `main` was subsequently authorized and completed. Public deployment remains separately approval-gated.
+
+## 16. Owner-approved post-release Module 1 — interface restructuring
+
+On 2026-12-22, the owner authorized a front-end-only layout change. React Flow now occupies the full result width with a taller responsive viewport; exact path, statistics, selection state, source provenance, viewport controls and traversal-driven animation remain. The visible inspector, article list and activity/history panel were removed. The inspector rendering and option-loading logic remain hidden for later reuse; selecting a graph node continues to update the selected article and load its existing options. No DFS, provider, cache, shared schema or backend API changes were made. The backend tree, options and ordered-history endpoints remain authoritative for a future Module 3 full-screen inspector.
+
+## 17. Owner-approved post-release UI Module 2 — tree and theme
+
+The owner approved a front-end-only follow-up on `ui-ux-improvements`. It retains the Module 1 React Flow canvas and the 100-node display window. Article records remain ordered by backend first visit; the existing iterative bounded layout renders only the first window and preserves parent/child depth hierarchy. Node presentation uses the finalized oval shape and status-specific source, destination, current, visited, failed, and backtracked cues. Edges use React Flow's smooth default Bézier path with a dashed stroke. Actual entry and recorded return events continue to drive visit and backtracking cues; no algorithm events are synthesized.
+
+The frontend owns a two-value theme state (dark/light), initializes to dark unless `localStorage['wikipath-theme']` stores `light`, and saves explicit changes. It intentionally does not follow OS appearance changes. Semantic CSS variables cover page/surface/text/status/control colors; React Flow canvas, nodes, edges, minimap, controls, attribution, and background dots respond to the same theme. Theme changes do not alter run, selection, path, or statistics state. This adds no API, shared contract, provider, cache, database, or DFS changes.
+
+## 18. Owner-approved post-release UI Module 3 — full-screen article inspector
+
+On `ui-ux-improvements`, selecting a visible article node by mouse or native keyboard activation opens a full-viewport inspector in a portal. The underlying React Flow canvas and active run remain mounted. The main application surface is inert while the dialog is open; Escape and an explicit close button dismiss it. Opening captures and freezes the current viewport, zoom and initiating button; closing restores that viewport and returns keyboard focus to the same node. Manual article selection disables follow-current, while the inspector does not start, pause, cancel or restart traversal.
+
+Article details use the already loaded tree record: canonical identity and URL, depth/status, parent, extraction state, observed hyperlink count, visited-child count, article/observation source and snapshot. Parent/child relations come from recorded `parentId` values and visible tree nodes; missing nodes beyond the 100-node window are identified as outside that loaded window. No relationship labels or counts are synthesized. The existing `GET /runs/:jobId/nodes/:nodeId/options` endpoint supplies ordered recorded options. Its cursor pages are read only on selection, search/filter or pagination. Search/filter may request all stored option pages for that node; there is no direct Wikipedia request. Status pills distinguish the recorded terminal option status and whether an option resulted in a child visit/already-visited observation. Guided rank and reasons render only where the run record contains relevance evidence.
+
+The dialog uses a labelled modal role, initial focus, a Tab/Shift+Tab focus trap, Escape handling, scroll containment and responsive layouts in both existing themes. Live tree refreshes update the article record without closing the dialog or clearing link query/filter/page state. Option refreshes read only stored run evidence and do not change backend traversal. The previous permanent inspector is not restored. No backend, DFS, provider, cache, database, shared type, API contract, 100-node cap or graph design changed.
