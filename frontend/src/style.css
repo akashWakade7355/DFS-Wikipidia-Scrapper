@@ -592,11 +592,60 @@ button {
   align-items: center;
   justify-content: flex-end;
   gap: 6px 10px;
-  max-width: min(100%, 520px);
+  max-width: min(100%, 650px);
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface-bg);
+}
+.tree-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.tree-search input {
+  width: 150px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--control-bg);
+  color: var(--primary-text);
+  font: inherit;
+}
+.tree-search-results {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 7;
+  display: grid;
+  gap: 4px;
+  width: min(340px, calc(100vw - 48px));
+  max-height: 210px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-bg);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 18%);
+}
+.tree-search-results span {
+  padding: 6px;
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.tree-pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+.result-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 .tree-toolbar .helper {
   margin: 0;

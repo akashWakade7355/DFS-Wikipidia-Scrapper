@@ -284,19 +284,18 @@ export class InMemoryRunStore {
           ? event.nodeId
           : null),
     };
-    const next: StoredRun = {
-      ...record,
-      events: [...record.events, event],
-      partialNodes:
-        event.kind === 'node_entered' ||
-        event.kind === 'options_extracted' ||
-        event.kind === 'branch_returned'
-          ? this.partialNodesAfterEvent(record.partialNodes, event)
-          : record.partialNodes,
-      job: SearchJobSchema.parse(nextJob),
-      version: record.version + 1,
-    };
-    const nextBytes = this.measure(next);
+    const parsedJob = SearchJobSchema.parse(nextJob);
+    const nextVersion = record.version + 1;
+    const nodeChanges = this.partialNodeChanges(record.partialNodes, event);
+    const nextBytes =
+      record.byteLength +
+      serializedBytes(event) +
+      (record.events.length > 0 ? 1 : 0) +
+      serializedBytes(parsedJob) -
+      serializedBytes(record.job) +
+      serializedBytes(nextVersion) -
+      serializedBytes(record.version) +
+      nodeChanges.byteDelta;
     const finalizationReserve = Math.min(
       512,
       Math.floor(this.options.maxRecordBytes / 4),
@@ -308,7 +307,15 @@ export class InMemoryRunStore {
     ) {
       return false;
     }
-    this.replaceRecord(record, next, nextBytes);
+    const previousBytes = record.byteLength;
+    record.events.push(event);
+    for (const [nodeId, node] of nodeChanges.entries) {
+      record.partialNodes.set(nodeId, node);
+    }
+    record.job = parsedJob;
+    record.version = nextVersion;
+    record.byteLength = nextBytes;
+    this.totalBytes += nextBytes - previousBytes;
     return true;
   }
 
@@ -569,23 +576,32 @@ export class InMemoryRunStore {
     this.totalBytes += bytes - oldRecord.byteLength;
   }
 
-  private partialNodesAfterEvent(
+  private partialNodeChanges(
     currentNodes: Map<string, ArticleNode>,
     event: TraversalEvent,
-  ): Map<string, ArticleNode> {
-    const nextNodes = new Map(currentNodes);
+  ): { byteDelta: number; entries: Array<[string, ArticleNode]> } {
+    let byteDelta = 0;
+    const entries: Array<[string, ArticleNode]> = [];
+    const replace = (nodeId: string, node: ArticleNode) => {
+      const previous = currentNodes.get(nodeId);
+      byteDelta +=
+        serializedBytes(node) - (previous ? serializedBytes(previous) : 0);
+      if (!previous) byteDelta += currentNodes.size > 0 ? 1 : 0;
+      entries.push([nodeId, node]);
+    };
+
     if (event.kind === 'node_entered') {
       if (event.parentId) {
-        const parent = nextNodes.get(event.parentId);
+        const parent = currentNodes.get(event.parentId);
         if (parent) {
-          nextNodes.set(event.parentId, {
+          replace(event.parentId, {
             ...parent,
             status: 'visited',
             childCount: parent.childCount + 1,
           });
         }
       }
-      nextNodes.set(
+      replace(
         event.nodeId,
         ArticleNodeSchema.parse({
           nodeId: event.nodeId,
@@ -603,24 +619,24 @@ export class InMemoryRunStore {
         }),
       );
     } else if (event.kind === 'options_extracted') {
-      const node = nextNodes.get(event.nodeId);
+      const node = currentNodes.get(event.nodeId);
       if (node) {
-        nextNodes.set(event.nodeId, {
+        replace(event.nodeId, {
           ...node,
           extractionState: event.extractionState,
           outgoingOptionCount: event.optionCount,
         });
       }
     } else if (event.kind === 'branch_returned') {
-      const node = nextNodes.get(event.fromNodeId);
+      const node = currentNodes.get(event.fromNodeId);
       if (node) {
-        nextNodes.set(event.fromNodeId, {
+        replace(event.fromNodeId, {
           ...node,
           status: event.reason === 'exhausted' ? 'exhausted' : 'failed',
         });
       }
     }
-    return nextNodes;
+    return { byteDelta, entries };
   }
 
   private snapshot(record: StoredRun): StoredRunSnapshot {

@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 2.0 (UI Module 4 complete)
+**Version:** 2.1 (UI Module 5 complete)
 **Scope:** Entire WikiPath repository.
-**Current phase:** UI Modules 1–4 are complete on `ui-ux-improvements`. Stop for owner review before UI Module 5. Preserve the current worktree; do not commit, push or merge without separate approval.
+**Current phase:** UI Modules 1–5 are complete on `ui-ux-improvements`. Stop for owner review. Preserve the current worktree; do not commit, push or merge without separate approval.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -81,7 +81,7 @@ Read ARCHITECTURE §§4, 6, 7, 10 and RULES §§4, 6–7 before provider/API wor
 
 ## 6. UI rules
 
-Follow the current DESIGN baseline: dark-default/light theme without resetting active run state; top-down bounded React Flow exploration tree and separate full-width vertical path. The permanent inspector, article list and history panel are absent. Selecting a visible node opens the full-screen article inspector, which uses only the existing recorded node and paged options APIs, traps focus, closes with Escape, and restores the prior canvas viewport and trigger focus. Preserve option order, Guided score evidence and provenance. Highlight only path nodes and edges present in the actual reconstructed navigation path; identify path articles outside the 100-node canvas window. Distinguish states with labels/style as well as color. The canvas remains capped at 100 visible nodes. Guided DFS is the only algorithm; do not show a traversal selector or accept obsolete Strict DFS requests.
+Follow the current DESIGN baseline: dark-default/light theme without resetting active run state; top-down React Flow exploration tree and separate full-width vertical path. The permanent inspector, article list and history panel are absent. Selecting a loaded node opens the full-screen article inspector, which uses only the existing recorded node and paged options APIs, traps focus, closes with Escape, and restores the prior canvas viewport and trigger focus. Preserve option order, Guided score evidence and provenance. The tree loads bounded pages of 200, reports unloaded records and exposes the complete tree through progressive paging; viewport-aware rendering keeps only visible article nodes mounted. Article search covers loaded records and destination navigation progressively loads the actual target. Exact path records remain separately paged; canvas highlighting uses only loaded nodes and their recorded option IDs. Guided DFS is the only algorithm; do not show a traversal selector or accept obsolete Strict DFS requests.
 
 Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake progress; runtime article and link provenance must identify the actual Kiwix snapshot or Live observation, while internal test fixtures remain truthfully labelled.
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7, performance Modules 1–5 and post-release UI Modules 1–4 are complete. Module 5 is committed as `fa944c3` and pushed; `main` was fast-forwarded to it after explicit owner authorization. Preserve the existing ZIM and `.env`. Do not commit, push, merge or start UI Module 5 without separate approval.
+The initial planning and authorization note above is historical. Current status is in TASKS and MEMORY: T01–T30, G1–G7, performance Modules 1–5, final integration and post-release UI Modules 1–5 are complete. The final UI Module 5 changes are uncommitted on `ui-ux-improvements`, and the owner requested a review checkpoint. Preserve the existing ZIM and `.env`. Do not commit, push or merge without separate owner approval.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30, performance Modules 1–5, final Git integration, and UI Modules 1–4. UI Module 4 removes Strict DFS support and makes Guided DFS the only algorithm. Current evidence and branch status are recorded in TASKS.md and MEMORY.md. No public deployment is authorized. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30, performance Modules 1–5, final Git integration, and UI Modules 1–5. UI Module 4 removes Strict DFS support and makes Guided DFS the only algorithm. Current evidence and branch status are recorded in TASKS.md and MEMORY.md. No public deployment is authorized. This file does not independently authorize work beyond the owner's current instructions.

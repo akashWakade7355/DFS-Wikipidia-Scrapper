@@ -138,7 +138,7 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
     .locator('.article-node')
     .filter({ hasText: 'First branch' });
   await expect(
-    page.getByRole('group', { name: /First branch, level 2,/ }),
+    page.getByRole('button', { name: /First branch, level 2,/ }),
   ).toBeVisible();
   const followCurrent = page.getByLabel('Follow current article');
   await expect(followCurrent).not.toBeChecked();
@@ -322,10 +322,24 @@ test('inspects recorded article details, relationships, links and modal behavior
     .getByLabel('Destination article URL')
     .fill('https://en.wikipedia.org/wiki/Dead_end');
   await page.getByLabel('Maximum unique articles').fill('2');
+  const terminalPathRead = page.waitForResponse((response) => {
+    const request = response.request();
+    return (
+      request.method() === 'GET' &&
+      new URL(response.url()).pathname.endsWith('/path')
+    );
+  });
   await page.getByRole('button', { name: 'Start search' }).click();
   await expect(page.locator('.outcome strong')).toHaveText('Search exhausted', {
     timeout: 10_000,
   });
+  await terminalPathRead;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
 
   const sourceNode = page
     .locator('.article-node')
@@ -369,9 +383,23 @@ test('inspects recorded article details, relationships, links and modal behavior
   await expect(
     dialog.getByRole('link', { name: 'Visited article link' }),
   ).toHaveCount(0);
+  for (let pageIndex = 0; pageIndex < 8; pageIndex += 1) {
+    await dialog.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 46' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 51' }),
+  ).toBeVisible();
   await dialog.getByRole('button', { name: 'Previous' }).click();
   await expect(
-    dialog.getByRole('link', { name: 'Visited article link' }),
+    dialog.getByRole('link', { name: 'Inspector link 46' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Previous' }).click();
+  await expect(
+    dialog.getByRole('link', { name: 'Inspector link 41' }),
   ).toBeVisible();
 
   await dialog.getByLabel('Link status').selectOption('visited');
@@ -411,7 +439,7 @@ test('inspects recorded article details, relationships, links and modal behavior
 
   await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await sourceNode.focus();
-  await sourceNode.press('Enter');
+  await page.keyboard.press('Enter');
   const lightPalette = await page
     .locator('.article-inspector')
     .evaluate((element) => ({
@@ -561,7 +589,7 @@ test('Guided DFS is the sole mode and prioritizes a canonical destination', asyn
   );
 });
 
-test('reports successful path articles outside the bounded canvas window', async ({
+test('loads and highlights successful paths beyond the previous canvas limit', async ({
   page,
 }) => {
   const wikipediaRequests: string[] = [];
@@ -585,15 +613,24 @@ test('reports successful path articles outside the bounded canvas window', async
       timeout: 10_000,
     },
   );
-  await expect(page.locator('.flow-wrap .react-flow__node')).toHaveCount(100);
-  await expect(
-    page.getByText(
-      '2 of 102 articles on the recorded path are outside this 100-article canvas window.',
-      { exact: false },
-    ),
-  ).toBeVisible();
-  await expect(page.locator('.article-node.exact-path-node')).toHaveCount(100);
-  await expect(page.locator('.article-node.destination-found')).toHaveCount(0);
+  await expect(page.locator('.section-heading .count')).toHaveText(
+    '102 of 102 articles loaded',
+  );
+  await expect(page.locator('.path-panel')).toContainText('101 clicks');
+  await expect(page.locator('.path-step')).toHaveCount(50);
+  const nextPathPage = page.getByRole('button', {
+    name: 'Load next 50 path steps',
+  });
+  await nextPathPage.click();
+  await expect(page.locator('.path-step')).toHaveCount(100);
+  await page.getByRole('button', { name: 'Load next 50 path steps' }).click();
+  await expect(page.locator('.path-step')).toHaveCount(101);
+
+  await page.getByRole('button', { name: 'Jump to destination' }).click();
+  const destinationNode = page.locator(
+    '.article-node.destination-found.exact-path-node',
+  );
+  await expect(destinationNode).toContainText('Long path destination');
   expect(wikipediaRequests).toEqual([]);
 });
 

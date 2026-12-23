@@ -520,3 +520,21 @@ Owner authorization: continue on `ui-ux-improvements`, remove Strict DFS as a su
 ### UI Module 4 boundaries and remaining limitations
 
 Guided DFS is a genuine stack-based depth-first traversal using relevance priority and original position for deterministic ties. It still explores low-ranked candidates when higher-ranked branches are exhausted, performs canonical identity checks before accepting a destination, and returns only a route proven by observed link records. It does not guarantee the shortest route. Successful-path highlighting is limited to actual path steps whose nodes/edges are in the first 100 displayed articles; the interface reports the number of hidden route articles, while undisplayed tree branches remain available through existing paged APIs. Large-scale tree rendering remains deferred to UI Module 5. The existing node cap, providers, caching, request limits, databases and extraction behavior were preserved.
+
+## 21. Post-release UI Module 5 — performance optimization and final integration
+
+Owner authorization: continue on `ui-ux-improvements`, preserve UI Modules 1–4, remove the fixed 100-node restriction with bounded progressive access, keep long exact paths and destination navigation truthful, bound inspector option-search memory, measure rendering/layout/browser behavior at 100/500/1,000/5,000 articles, inspect production bundle composition, and stop before commit/push/merge. The earlier 100-node acceptance statements in UI Modules 1–4 are historical and superseded by this module.
+
+- [x] Inspect current Git status and read AGENTS.md plus PRD, architecture, design, rules, tasks, memory and performance documentation before edits.
+- [x] Measure the previous first-100 layout and existing full-tree fixture baseline; trace the 5,000-article slow search to repeated full-history serialization in the run store.
+- [x] Replace the 100-node request/layout window with 200-record cursor pages, visible loaded/total status, explicit progressive loading, loaded-title search and canonical destination navigation.
+- [x] Keep node positions fixed as pages append and enable React Flow viewport-aware rendering. Extend the 102-node successful-path test and run all 100, 500, 1,000 and 5,000 article fixtures.
+- [x] Keep the exact path in its separately paged API view; apply canvas highlighting only to loaded exact path nodes and option-ID edges and state when tree/path records are still unloaded.
+- [x] Bound high-degree option search/manual browsing to one 50-option API batch, scan saved API pages in original order, abort obsolete scans, and test a 2,000-option article without external requests.
+- [x] Preserve run-store caps and implement incremental event byte accounting. Add a 1,000-event exact-size regression test.
+- [x] Split production JavaScript by measured dependency composition instead of changing Vite's chunk warning threshold.
+- [x] Record repeated local fixture timings, mounted-node counts, zoom response, browser-reported heap, option-search performance and chunk sizes in PERFORMANCE.md, with baseline and measurement limitations.
+- [x] Update PRD, ARCHITECTURE, DESIGN, README, AGENTS and MEMORY to supersede the old cap and document the implementation.
+- [x] Final checks passed: `npm run format:check`; Prettier Markdown check for README, AGENTS and docs; `npm run lint`; `npm run typecheck`; `npm test` (**22 files / 158 tests**); `npm run test:e2e` (**12/12 journeys**); `npm run test:e2e:performance` (**2 tests**, 100/500/1,000/5,000 deep fixtures repeated three times, 2,000-option inspector fixture); `npm run build`; and `git diff --check`. The build emits 353.14 kB app, 193.26 kB React Flow and 3.61 kB scheduler JS chunks with no Vite size warning; two upstream Zod annotation notices remain.
+
+Module 5 remains on the `ui-ux-improvements` branch without commit, push, merge, live Wikipedia search or dataset download. Final local-release readiness and remaining limits are recorded in PERFORMANCE.md. Stop for owner review after the final checks.

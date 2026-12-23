@@ -2,7 +2,7 @@
 
 A local-first educational English Wikipedia graph explorer using Guided DFS as its only traversal algorithm. It ranks observed candidate links using lightweight local relevance evidence while remaining a stack-based depth-first traversal with cycle prevention and backtracking. It does not guarantee the shortest path. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
 
-The results tree uses oval article nodes, dashed smooth Bézier edges and the observed hierarchical DFS order. Select a visible node to open its full-screen article inspector. It shows recorded article and link evidence, preserves the running search, and does not fetch Wikipedia pages for inspection. The inspector closes with its Close button or Escape and returns focus and the previous tree viewport. Dark theme is the default; use the header theme button to switch to light mode. Your choice is saved in browser local storage and is independent of the operating-system color preference. The tree displays at most 100 articles at a time; complete records remain available through the paged API.
+The results tree uses oval article nodes, dashed smooth Bézier edges and the observed hierarchical DFS order. The canvas loads recorded articles in pages of 200 and shows how many remain; use **Load next recorded articles** to continue through the complete tree. Only viewport-visible React Flow nodes are mounted. Search the currently loaded article titles or choose **Jump to destination** to load and focus the recorded target. A successful exact path remains fully available below the canvas, including routes longer than 100 articles. Select a loaded node to open its full-screen article inspector. It shows recorded article and link evidence, preserves the running search, and does not fetch Wikipedia pages for inspection. The inspector closes with its Close button or Escape and returns focus and the previous tree viewport. Dark theme is the default; use the header theme button to switch to light mode. Your choice is saved in browser local storage and is independent of the operating-system color preference.
 
 ## Requirements
 
@@ -112,6 +112,8 @@ npm run build
 
 Browser tests use Playwright. Install its Chromium runtime once with `npm run test:e2e:install`, then run `npm run test:e2e`. Fixture-only E2E servers use dedicated loopback ports 3103 and 5179 with reuse of existing servers disabled; an occupied port causes the test setup to fail safely.
 
+Run the optional large-tree and high-degree inspector fixture benchmark with `npm run test:e2e:performance`. It uses isolated API/web ports 3104 and 5181, blocks external Wikipedia requests, and repeats the 100, 500, 1,000 and 5,000 article cases three times. It does not use the configured ZIM or live providers.
+
 The full UI Module 3 verification passed formatting, Markdown formatting, lint, typecheck, 151 unit/integration tests, 11 Playwright journeys, production build, and `git diff --check`. Its deterministic inspector fixtures made no Wikipedia requests. The build still reports Vite's existing 500 kB chunk-size warning; the inspector change was not split into a separate chunk.
 
 ## Kiwix setup
@@ -132,6 +134,6 @@ Restart the backend after changing the environment. Kiwix coverage depends on th
 
 The verified deployment shape is a local, single-user process bound to loopback. For a production-mode local run, build and start the same-origin Express app with `npm run build && npm start`, then open `http://127.0.0.1:3001`. Keep `.env`, SQLite files and sidecars, ZIM archives, and Kiwix tools outside Git. The cache write policy stops before its configured limit or when a write would leave less than 25 GiB free; clearing the database is a manual operation documented above. Public hosting is not an approved or verified deployment target: it needs separate authentication, abuse/rate controls, operational monitoring, Wikimedia policy/licensing review and owner approval.
 
-See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured Module 2, Module 3, Module 3.1 and Module 4 results, archive size/hash, bounded traversal results and limitations. All live benchmarks use the configured Wikimedia scheduler and its existing request safeguards.
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for measured retrieval and traversal results, the UI Module 5 tree/inspector benchmarks, archive coverage, bundle composition and limitations. All live benchmarks use the configured Wikimedia scheduler and its existing request safeguards.
 
 No public deployment or persistent run history is part of this MVP. Keep the service bound to loopback; run history remains in memory and clears on restart, while the optional article cache persists outside the repository.

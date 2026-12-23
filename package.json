@@ -27,6 +27,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:performance": "playwright test --config playwright.performance.config.ts",
     "test:e2e:install": "playwright install chromium"
   },
   "devDependencies": {

@@ -269,6 +269,72 @@ describe('InMemoryRunStore', () => {
     expect(store.bytesUsed).toBeLessThanOrEqual(3_000);
   });
 
+  it('accounts appended event bytes exactly while retaining the same cap', () => {
+    const store = new InMemoryRunStore({
+      maxRecordBytes: 2_000_000,
+      maxTotalBytes: 2_000_000,
+    });
+    store.create(job('run-accounting'), 'session-a');
+    const eventCount = 1_000;
+    for (let sequence = 1; sequence <= eventCount; sequence += 1) {
+      expect(
+        store.appendEvent(
+          'run-accounting',
+          'session-a',
+          event('run-accounting', sequence),
+        ),
+      ).toBe(true);
+    }
+
+    const snapshot = store.get('run-accounting', 'session-a');
+    const exactSerializedRecord = Buffer.byteLength(
+      JSON.stringify({
+        ownerId: 'session-a',
+        job: snapshot.job,
+        events: snapshot.events,
+        result: null,
+        partialNodes: [],
+        version: eventCount + 1,
+        expiresAt: null,
+      }),
+    );
+    expect(store.bytesUsed).toBe(exactSerializedRecord);
+  });
+
+  it('accounts partial-node insertions and replacements exactly after each event', async () => {
+    const store = new InMemoryRunStore({
+      maxRecordBytes: 2_000_000,
+      maxTotalBytes: 2_000_000,
+    });
+    store.create(job('run-partial-bytes'), 'session-a');
+    const result = await makeResult('run-partial-bytes');
+
+    for (const item of result.events) {
+      expect(store.appendEvent('run-partial-bytes', 'session-a', item)).toBe(
+        true,
+      );
+      const snapshot = store.get('run-partial-bytes', 'session-a');
+      const partialNodes = store.page<ArticleNode>(
+        'run-partial-bytes',
+        'session-a',
+        'nodes',
+        { limit: 100 },
+      ).items;
+      const exactBytes = Buffer.byteLength(
+        JSON.stringify({
+          ownerId: 'session-a',
+          job: snapshot.job,
+          events: snapshot.events,
+          result: null,
+          partialNodes,
+          version: snapshot.events.length + 1,
+          expiresAt: null,
+        }),
+      );
+      expect(store.bytesUsed).toBe(exactBytes);
+    }
+  });
+
   it('expires only terminal records and returns explicit expired errors', async () => {
     let now = Date.parse('2026-12-19T10:00:00.000Z');
     const store = new InMemoryRunStore({ retentionMs: 100, now: () => now });

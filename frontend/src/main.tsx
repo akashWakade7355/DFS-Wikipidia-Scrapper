@@ -39,13 +39,17 @@ import {
   getTraversalVisualCue,
   type TraversalVisualCue,
 } from './traversal-visual-state';
-import { layoutTree } from './tree-layout';
+import {
+  appendTreeLayout,
+  emptyTreeLayout,
+  type TreeLayoutState,
+} from './tree-layout';
 import { getTreePathHighlight, navigationEdgeKey } from './tree-path-highlight';
 import './style.css';
 
 const API = '/api';
 const PAGE_SIZE = 50;
-const NODE_WINDOW = 100;
+const TREE_PAGE_SIZE = 200;
 const THEME_STORAGE_KEY = 'wikipath-theme';
 type Theme = 'dark' | 'light';
 type Page<T> = { items: T[]; nextCursor: string | null; totalCount: number };
@@ -67,6 +71,7 @@ type ViewportActions = {
     viewport: ViewportSnapshot,
     options?: { duration?: number },
   ) => Promise<boolean>;
+  centerNode: (nodeId: string | null) => void;
 };
 
 const MINIMAP_COLORS: Record<
@@ -159,6 +164,51 @@ function pageUrl(
   return `${base}?${query}`;
 }
 
+async function scanOptionBatch(
+  jobId: string,
+  nodeId: string,
+  query: string,
+  filter: 'all' | 'visited' | 'not-visited',
+  startCursor: string | null,
+  signal: AbortSignal,
+): Promise<{
+  options: LinkOption[];
+  nextCursor: string | null;
+  totalCount: number;
+}> {
+  const matches: LinkOption[] = [];
+  let cursor = startCursor;
+  let totalCount = 0;
+  do {
+    const page = await request<Page<LinkOption>>(
+      pageUrl(
+        `${API}/runs/${jobId}/nodes/${encodeURIComponent(nodeId)}/options`,
+        cursor,
+      ),
+      { signal },
+    );
+    totalCount = page.totalCount;
+    for (const option of page.items) {
+      const visited =
+        option.status === 'child_visit' || option.status === 'already_visited';
+      if (filter === 'visited' && !visited) continue;
+      if (filter === 'not-visited' && visited) continue;
+      if (
+        query &&
+        ![option.observedLabel, option.targetReference, option.context].some(
+          (value) => value?.toLocaleLowerCase().includes(query),
+        )
+      ) {
+        continue;
+      }
+      matches.push(option);
+    }
+    cursor = page.nextCursor;
+  } while (cursor && matches.length < PAGE_SIZE);
+
+  return { options: matches, nextCursor: cursor, totalCount };
+}
+
 function validArticleUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -245,6 +295,13 @@ function App() {
   const [job, setJob] = useState<SearchJob | null>(null);
   const [nodes, setNodes] = useState<Article[]>([]);
   const [treeTotal, setTreeTotal] = useState(0);
+  const [treeCursor, setTreeCursor] = useState<string | null>(null);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [treeError, setTreeError] = useState('');
+  const [treeSearch, setTreeSearch] = useState('');
+  const [treePositions, setTreePositions] = useState(
+    () => new Map<string, { x: number; y: number }>(),
+  );
   const [events, setEvents] = useState<TraversalEvent[]>([]);
   const [path, setPath] = useState<Omit<NavigationPath, 'steps'> | null>(null);
   const [treePathSteps, setTreePathSteps] = useState<NavigationPath['steps']>(
@@ -258,13 +315,30 @@ function App() {
   const [optionCursor, setOptionCursor] = useState<string | null>(null);
   const [optionsTotal, setOptionsTotal] = useState(0);
   const [optionsNodeId, setOptionsNodeId] = useState<string | null>(null);
-  const [optionRevision, setOptionRevision] = useState(0);
+  const [optionBatchStartCursor, setOptionBatchStartCursor] = useState<
+    string | null
+  >(null);
+  const [optionBatchOffset, setOptionBatchOffset] = useState(0);
+  const [optionBatchHistory, setOptionBatchHistory] = useState<
+    Array<{ cursor: string | null; offset: number }>
+  >([]);
   const [optionLoading, setOptionLoading] = useState(false);
   const [optionError, setOptionError] = useState('');
   const [optionSearch, setOptionSearch] = useState('');
   const [optionFilter, setOptionFilter] = useState<
     'all' | 'visited' | 'not-visited'
   >('all');
+  const [optionSearchCursor, setOptionSearchCursor] = useState<string | null>(
+    null,
+  );
+  const [optionSearchStartCursor, setOptionSearchStartCursor] = useState<
+    string | null
+  >(null);
+  const [optionSearchHasMore, setOptionSearchHasMore] = useState(false);
+  const [optionSearchOffset, setOptionSearchOffset] = useState(0);
+  const [optionSearchHistory, setOptionSearchHistory] = useState<
+    Array<{ cursor: string | null; offset: number }>
+  >([]);
   const [pathCursor, setPathCursor] = useState<string | null>(null);
   const [pathPage, setPathPage] = useState<NavigationPath['steps']>([]);
   const [pathTotal, setPathTotal] = useState(0);
@@ -284,17 +358,73 @@ function App() {
   );
   const lastSequence = useRef(0);
   const historyJobId = useRef<string | null>(null);
+  const runRefreshGeneration = useRef(0);
+  const treeJobId = useRef<string | null>(null);
+  const treeNodesRef = useRef<Article[]>([]);
+  const treeIndexRef = useRef(new Map<string, number>());
+  const treeLayoutRef = useRef<TreeLayoutState>(emptyTreeLayout());
+  const treeCursorRef = useRef<string | null>(null);
+  const treePathStepsRef = useRef<NavigationPath['steps']>([]);
+  const treePathCursorRef = useRef<string | null>(null);
   const returnCueTimer = useRef<number | null>(null);
   const optionLoadGeneration = useRef(0);
+  const optionSearchGeneration = useRef(0);
+  const optionSearchAbort = useRef<AbortController | null>(null);
+  const optionSearchMode = useRef(false);
   const optionExtractionSequence = useRef(0);
-  const optionCursorRef = useRef<string | null>(null);
   const inspectorCloseButton = useRef<HTMLButtonElement | null>(null);
   const inspectorDialog = useRef<HTMLElement | null>(null);
   const inspectorTrigger = useRef<HTMLButtonElement | null>(null);
   const viewportSnapshot = useRef<ViewportSnapshot | null>(null);
   const viewportActions = useRef<ViewportActions | null>(null);
   const active = job !== null && ['running', 'validating'].includes(job.state);
-  optionCursorRef.current = optionCursor;
+
+  const resetTree = useCallback((jobId: string | null) => {
+    treeJobId.current = jobId;
+    treeNodesRef.current = [];
+    treeIndexRef.current = new Map();
+    treeLayoutRef.current = emptyTreeLayout();
+    treeCursorRef.current = null;
+    setNodes([]);
+    setTreePositions(new Map());
+    setTreeTotal(0);
+    setTreeCursor(null);
+    setTreeError('');
+    setTreeSearch('');
+    treePathStepsRef.current = [];
+    treePathCursorRef.current = null;
+  }, []);
+
+  const applyTreePage = useCallback(
+    (jobId: string, pageNodes: Article[]) => {
+      if (treeJobId.current !== jobId) resetTree(jobId);
+      const current = treeNodesRef.current;
+      const next = [...current];
+      const appended: Article[] = [];
+      for (const node of pageNodes) {
+        const existingIndex = treeIndexRef.current.get(node.nodeId);
+        if (existingIndex === undefined) {
+          treeIndexRef.current.set(node.nodeId, next.length);
+          next.push(node);
+          appended.push(node);
+        } else {
+          next[existingIndex] = node;
+        }
+      }
+      if (appended.length > 0) {
+        treeLayoutRef.current = appendTreeLayout(
+          treeLayoutRef.current,
+          appended,
+        );
+      }
+      treeNodesRef.current = next;
+      setNodes(next);
+      if (appended.length > 0) {
+        setTreePositions(new Map(treeLayoutRef.current.positions));
+      }
+    },
+    [resetTree],
+  );
 
   useLayoutEffect(() => {
     document.documentElement.dataset['theme'] = theme;
@@ -333,86 +463,212 @@ function App() {
     };
   }, []);
 
-  const refreshRun = useCallback(async (jobId: string) => {
-    const summary = await request<RunResponse>(`${API}/runs/${jobId}`);
-    setJob((current) => {
-      if (
-        current?.jobId === jobId &&
-        !['running', 'validating'].includes(current.state) &&
-        ['running', 'validating'].includes(summary.job.state)
-      ) {
-        return {
-          ...summary.job,
-          state: current.state,
-          terminalReason: current.terminalReason,
-          profile: current.profile,
-        };
-      }
-      return summary.job;
-    });
-    const tree = await request<Page<Article> & { state: string }>(
-      pageUrl(`${API}/runs/${jobId}/tree`, null, NODE_WINDOW),
-    );
-    setNodes(tree.items.map((item) => ArticleNodeSchema.parse(item)));
-    setTreeTotal(tree.totalCount);
-    if (historyJobId.current !== jobId) {
-      const eventPage = await request<Page<TraversalEvent>>(
-        pageUrl(`${API}/runs/${jobId}/history`, null, 200),
-      );
-      const firstEvents = eventPage.items.map((event) =>
-        TraversalEventSchema.parse(event),
-      );
-      setEvents(firstEvents);
-      lastSequence.current = firstEvents.at(-1)?.sequence ?? 0;
-      historyJobId.current = jobId;
-    }
-    if (summary.job.state === 'found') {
-      const result = await request<
-        Omit<NavigationPath, 'steps'> & {
-          steps: Page<NavigationPath['steps'][number]>;
+  const refreshRun = useCallback(
+    async (jobId: string) => {
+      const generation = ++runRefreshGeneration.current;
+      const summary = await request<RunResponse>(`${API}/runs/${jobId}`);
+      if (generation !== runRefreshGeneration.current) return;
+      setJob((current) => {
+        if (
+          current?.jobId === jobId &&
+          !['running', 'validating'].includes(current.state) &&
+          ['running', 'validating'].includes(summary.job.state)
+        ) {
+          return {
+            ...summary.job,
+            state: current.state,
+            terminalReason: current.terminalReason,
+            profile: current.profile,
+          };
         }
-      >(pageUrl(`${API}/runs/${jobId}/path`, null, PAGE_SIZE));
-      setPath(result);
-      setPathPage(result.steps.items);
-      setPathTotal(result.steps.totalCount);
-      setPathCursor(result.steps.nextCursor);
-      const highlightSteps = [...result.steps.items];
-      let highlightCursor = result.steps.nextCursor;
-      while (highlightCursor && highlightSteps.length < NODE_WINDOW - 1) {
-        const nextPage = await request<
+        return summary.job;
+      });
+      const tree = await request<Page<Article> & { state: string }>(
+        pageUrl(`${API}/runs/${jobId}/tree`, null, TREE_PAGE_SIZE),
+      );
+      if (generation !== runRefreshGeneration.current) return;
+      const parsedTreeNodes = tree.items.map((item) =>
+        ArticleNodeSchema.parse(item),
+      );
+      const previouslyLoaded =
+        treeJobId.current === jobId ? treeNodesRef.current.length : 0;
+      applyTreePage(jobId, parsedTreeNodes);
+      setTreeTotal(tree.totalCount);
+      if (
+        previouslyLoaded <= parsedTreeNodes.length ||
+        !treeCursorRef.current
+      ) {
+        treeCursorRef.current = tree.nextCursor;
+        setTreeCursor(tree.nextCursor);
+      }
+      if (historyJobId.current !== jobId) {
+        const eventPage = await request<Page<TraversalEvent>>(
+          pageUrl(`${API}/runs/${jobId}/history`, null, 200),
+        );
+        if (generation !== runRefreshGeneration.current) return;
+        const firstEvents = eventPage.items.map((event) =>
+          TraversalEventSchema.parse(event),
+        );
+        setEvents(firstEvents);
+        lastSequence.current = firstEvents.at(-1)?.sequence ?? 0;
+        historyJobId.current = jobId;
+      }
+      if (summary.job.state === 'found') {
+        const result = await request<
           Omit<NavigationPath, 'steps'> & {
             steps: Page<NavigationPath['steps'][number]>;
           }
-        >(
-          pageUrl(
-            `${API}/runs/${jobId}/path`,
-            highlightCursor,
-            Math.min(PAGE_SIZE, NODE_WINDOW - 1 - highlightSteps.length),
-          ),
+        >(pageUrl(`${API}/runs/${jobId}/path`, null, PAGE_SIZE));
+        if (generation !== runRefreshGeneration.current) return;
+        setPath(result);
+        setPathPage(result.steps.items);
+        setPathTotal(result.steps.totalCount);
+        setPathCursor(result.steps.nextCursor);
+        const highlightSteps = [...result.steps.items];
+        let highlightCursor = result.steps.nextCursor;
+        const highlightLimit = Math.min(
+          result.pathClickCount,
+          Math.max(0, treeNodesRef.current.length - 1),
         );
-        highlightSteps.push(...nextPage.steps.items);
-        highlightCursor = nextPage.steps.nextCursor;
+        while (highlightCursor && highlightSteps.length < highlightLimit) {
+          const nextPage = await request<
+            Omit<NavigationPath, 'steps'> & {
+              steps: Page<NavigationPath['steps'][number]>;
+            }
+          >(
+            pageUrl(
+              `${API}/runs/${jobId}/path`,
+              highlightCursor,
+              Math.min(PAGE_SIZE, highlightLimit - highlightSteps.length),
+            ),
+          );
+          if (generation !== runRefreshGeneration.current) return;
+          highlightSteps.push(...nextPage.steps.items);
+          highlightCursor = nextPage.steps.nextCursor;
+        }
+        const loadedHighlightSteps = highlightSteps.slice(0, highlightLimit);
+        treePathStepsRef.current = loadedHighlightSteps;
+        treePathCursorRef.current = highlightCursor;
+        setTreePathSteps(loadedHighlightSteps);
+        setPathUnavailable(null);
+      } else if (!['running', 'validating'].includes(summary.job.state)) {
+        try {
+          await request(`${API}/runs/${jobId}/path`);
+          if (generation !== runRefreshGeneration.current) return;
+        } catch (caught) {
+          if (generation !== runRefreshGeneration.current) return;
+          setPathUnavailable({
+            status: summary.job.state as PathUnavailable['status'],
+            reason:
+              caught instanceof Error
+                ? caught.message
+                : 'A verified path is unavailable for this run',
+          });
+        }
+        setPath(null);
+        setPathPage([]);
+        setPathTotal(0);
+        treePathStepsRef.current = [];
+        treePathCursorRef.current = null;
+        setTreePathSteps([]);
       }
-      setTreePathSteps(highlightSteps.slice(0, NODE_WINDOW - 1));
-      setPathUnavailable(null);
-    } else if (!['running', 'validating'].includes(summary.job.state)) {
-      try {
-        await request(`${API}/runs/${jobId}/path`);
-      } catch (caught) {
-        setPathUnavailable({
-          status: summary.job.state as PathUnavailable['status'],
-          reason:
-            caught instanceof Error
-              ? caught.message
-              : 'A verified path is unavailable for this run',
-        });
+    },
+    [applyTreePage],
+  );
+
+  const loadMoreTree = useCallback(async (): Promise<boolean> => {
+    const jobId = job?.jobId;
+    const cursor = treeCursorRef.current;
+    if (!jobId || !cursor || treeLoading) return false;
+    setTreeLoading(true);
+    setTreeError('');
+    try {
+      const page = await request<Page<Article>>(
+        pageUrl(`${API}/runs/${jobId}/tree`, cursor, TREE_PAGE_SIZE),
+      );
+      if (treeJobId.current !== jobId) return false;
+      const parsedNodes = page.items.map((item) =>
+        ArticleNodeSchema.parse(item),
+      );
+      applyTreePage(jobId, parsedNodes);
+      setTreeTotal((current) => Math.max(current, page.totalCount));
+      treeCursorRef.current = page.nextCursor;
+      setTreeCursor(page.nextCursor);
+
+      if (path) {
+        let steps = [...treePathStepsRef.current];
+        let pathCursor = treePathCursorRef.current;
+        const highlightLimit = Math.min(
+          path.pathClickCount,
+          Math.max(0, treeNodesRef.current.length - 1),
+        );
+        while (pathCursor && steps.length < highlightLimit) {
+          const nextPage = await request<
+            Omit<NavigationPath, 'steps'> & {
+              steps: Page<NavigationPath['steps'][number]>;
+            }
+          >(
+            pageUrl(
+              `${API}/runs/${jobId}/path`,
+              pathCursor,
+              Math.min(PAGE_SIZE, highlightLimit - steps.length),
+            ),
+          );
+          if (treeJobId.current !== jobId) return false;
+          steps.push(...nextPage.steps.items);
+          pathCursor = nextPage.steps.nextCursor;
+        }
+        steps = steps.slice(0, highlightLimit);
+        treePathStepsRef.current = steps;
+        treePathCursorRef.current = pathCursor;
+        setTreePathSteps(steps);
       }
-      setPath(null);
-      setPathPage([]);
-      setPathTotal(0);
-      setTreePathSteps([]);
+      return parsedNodes.length > 0;
+    } catch (caught) {
+      setTreeError(
+        caught instanceof Error
+          ? caught.message
+          : 'Recorded articles could not be loaded',
+      );
+      return false;
+    } finally {
+      setTreeLoading(false);
     }
-  }, []);
+  }, [applyTreePage, job?.jobId, path, treeLoading]);
+
+  const [destinationJumpLoading, setDestinationJumpLoading] = useState(false);
+  const jumpToDestination = useCallback(async () => {
+    if (!path || !job) return;
+    setDestinationJumpLoading(true);
+    setTreeError('');
+    try {
+      while (
+        !treeNodesRef.current.some(
+          (node) => node.article.pageId === path.target.pageId,
+        ) &&
+        treeCursorRef.current
+      ) {
+        if (!(await loadMoreTree())) break;
+      }
+      const destination = treeNodesRef.current.find(
+        (node) => node.article.pageId === path.target.pageId,
+      );
+      if (!destination) {
+        setTreeError(
+          'The recorded destination is not available in the loaded tree pages.',
+        );
+        return;
+      }
+      setSelectedId(destination.nodeId);
+      setFollowCurrent(false);
+      setHasManuallyMoved(true);
+      window.requestAnimationFrame(() =>
+        viewportActions.current?.centerNode(destination.nodeId),
+      );
+    } finally {
+      setDestinationJumpLoading(false);
+    }
+  }, [job, loadMoreTree, path]);
 
   const synchronizeEvents = useCallback(
     async (jobId: string, after: number) => {
@@ -457,14 +713,12 @@ function App() {
     async (
       nodeId: string,
       cursor: string | null,
-      replace = true,
       resetPage = true,
+      resetBatch = true,
     ) => {
       const jobId = job?.jobId;
       if (!jobId) return null;
-      const generation = replace
-        ? ++optionLoadGeneration.current
-        : optionLoadGeneration.current;
+      const generation = ++optionLoadGeneration.current;
       setOptionLoading(true);
       setOptionError('');
       try {
@@ -475,21 +729,16 @@ function App() {
           ),
         );
         if (generation !== optionLoadGeneration.current) return null;
-        setOptions((previous) => {
-          if (replace) return page.items;
-          const byId = new Map(
-            previous.map((option) => [option.optionId, option]),
-          );
-          page.items.forEach((option) => byId.set(option.optionId, option));
-          return [...byId.values()].sort(
-            (left, right) => left.orderIndex - right.orderIndex,
-          );
-        });
+        setOptions(page.items);
         setOptionCursor(page.nextCursor);
         setOptionsTotal(page.totalCount);
         setOptionsNodeId(nodeId);
-        if (replace) setOptionRevision((revision) => revision + 1);
-        if (resetPage && replace) setOptionPage(0);
+        if (resetBatch) {
+          setOptionBatchStartCursor(cursor);
+          setOptionBatchOffset(0);
+          setOptionBatchHistory([]);
+        }
+        if (resetPage) setOptionPage(0);
         return page;
       } catch (caught) {
         if (generation === optionLoadGeneration.current) {
@@ -505,6 +754,195 @@ function App() {
     },
     [job?.jobId],
   );
+
+  const loadNextOptionPage = useCallback(async () => {
+    const jobId = job?.jobId;
+    if (!jobId || !selectedId || !optionCursor || optionLoading) return;
+    const cursor = optionCursor;
+    const generation = ++optionLoadGeneration.current;
+    setOptionLoading(true);
+    setOptionError('');
+    try {
+      const page = await request<Page<LinkOption>>(
+        pageUrl(
+          `${API}/runs/${jobId}/nodes/${encodeURIComponent(selectedId)}/options`,
+          cursor,
+        ),
+      );
+      if (generation !== optionLoadGeneration.current) return;
+      setOptionBatchHistory((history) => [
+        ...history,
+        { cursor: optionBatchStartCursor, offset: optionBatchOffset },
+      ]);
+      setOptionBatchStartCursor(cursor);
+      setOptionBatchOffset((offset) => offset + options.length);
+      setOptions(page.items);
+      setOptionCursor(page.nextCursor);
+      setOptionsTotal(page.totalCount);
+      setOptionsNodeId(selectedId);
+      setOptionPage(0);
+    } catch (caught) {
+      if (generation === optionLoadGeneration.current) {
+        setOptionError(
+          caught instanceof Error ? caught.message : String(caught),
+        );
+      }
+    } finally {
+      if (generation === optionLoadGeneration.current) setOptionLoading(false);
+    }
+  }, [
+    job?.jobId,
+    optionBatchOffset,
+    optionBatchStartCursor,
+    optionCursor,
+    optionLoading,
+    options.length,
+    selectedId,
+  ]);
+
+  const loadPreviousOptionPage = useCallback(async () => {
+    const jobId = job?.jobId;
+    const previous = optionBatchHistory.at(-1);
+    if (!jobId || !selectedId || !previous || optionLoading) return;
+    const generation = ++optionLoadGeneration.current;
+    setOptionLoading(true);
+    setOptionError('');
+    try {
+      const page = await request<Page<LinkOption>>(
+        pageUrl(
+          `${API}/runs/${jobId}/nodes/${encodeURIComponent(selectedId)}/options`,
+          previous.cursor,
+        ),
+      );
+      if (generation !== optionLoadGeneration.current) return;
+      setOptionBatchHistory((history) => history.slice(0, -1));
+      setOptionBatchStartCursor(previous.cursor);
+      setOptionBatchOffset(previous.offset);
+      setOptions(page.items);
+      setOptionCursor(page.nextCursor);
+      setOptionsTotal(page.totalCount);
+      setOptionsNodeId(selectedId);
+      setOptionPage(Math.max(0, Math.ceil(page.items.length / 5) - 1));
+    } catch (caught) {
+      if (generation === optionLoadGeneration.current) {
+        setOptionError(
+          caught instanceof Error ? caught.message : String(caught),
+        );
+      }
+    } finally {
+      if (generation === optionLoadGeneration.current) setOptionLoading(false);
+    }
+  }, [job?.jobId, optionBatchHistory, optionLoading, selectedId]);
+
+  const loadNextOptionMatchBatch = useCallback(async () => {
+    const jobId = job?.jobId;
+    if (!jobId || !selectedId || !optionSearchCursor || optionLoading) return;
+    optionSearchAbort.current?.abort();
+    const controller = new AbortController();
+    optionSearchAbort.current = controller;
+    const generation = ++optionSearchGeneration.current;
+    const startCursor = optionSearchCursor;
+    setOptionLoading(true);
+    setOptionError('');
+    try {
+      const batch = await scanOptionBatch(
+        jobId,
+        selectedId,
+        optionSearch.trim().toLocaleLowerCase(),
+        optionFilter,
+        startCursor,
+        controller.signal,
+      );
+      if (generation !== optionSearchGeneration.current) return;
+      setOptionSearchHistory((history) => [
+        ...history,
+        { cursor: optionSearchStartCursor, offset: optionSearchOffset },
+      ]);
+      setOptionSearchStartCursor(startCursor);
+      setOptionSearchOffset((offset) => offset + options.length);
+      setOptions(batch.options);
+      setOptionsNodeId(selectedId);
+      setOptionsTotal(batch.totalCount);
+      setOptionCursor(batch.nextCursor);
+      setOptionSearchCursor(batch.nextCursor);
+      setOptionSearchHasMore(batch.nextCursor !== null);
+      setOptionPage(0);
+    } catch (caught) {
+      if (
+        generation === optionSearchGeneration.current &&
+        !controller.signal.aborted
+      ) {
+        setOptionError(
+          caught instanceof Error ? caught.message : String(caught),
+        );
+      }
+    } finally {
+      if (generation === optionSearchGeneration.current)
+        setOptionLoading(false);
+    }
+  }, [
+    job?.jobId,
+    optionFilter,
+    optionLoading,
+    optionSearch,
+    optionSearchCursor,
+    optionSearchOffset,
+    optionSearchStartCursor,
+    options.length,
+    selectedId,
+  ]);
+
+  const loadPreviousOptionMatchBatch = useCallback(async () => {
+    const jobId = job?.jobId;
+    const previous = optionSearchHistory.at(-1);
+    if (!jobId || !selectedId || !previous || optionLoading) return;
+    optionSearchAbort.current?.abort();
+    const controller = new AbortController();
+    optionSearchAbort.current = controller;
+    const generation = ++optionSearchGeneration.current;
+    setOptionLoading(true);
+    setOptionError('');
+    try {
+      const batch = await scanOptionBatch(
+        jobId,
+        selectedId,
+        optionSearch.trim().toLocaleLowerCase(),
+        optionFilter,
+        previous.cursor,
+        controller.signal,
+      );
+      if (generation !== optionSearchGeneration.current) return;
+      setOptionSearchHistory((history) => history.slice(0, -1));
+      setOptionSearchStartCursor(previous.cursor);
+      setOptionSearchOffset(previous.offset);
+      setOptions(batch.options);
+      setOptionsNodeId(selectedId);
+      setOptionsTotal(batch.totalCount);
+      setOptionCursor(batch.nextCursor);
+      setOptionSearchCursor(batch.nextCursor);
+      setOptionSearchHasMore(batch.nextCursor !== null);
+      setOptionPage(0);
+    } catch (caught) {
+      if (
+        generation === optionSearchGeneration.current &&
+        !controller.signal.aborted
+      ) {
+        setOptionError(
+          caught instanceof Error ? caught.message : String(caught),
+        );
+      }
+    } finally {
+      if (generation === optionSearchGeneration.current)
+        setOptionLoading(false);
+    }
+  }, [
+    job?.jobId,
+    optionFilter,
+    optionLoading,
+    optionSearch,
+    optionSearchHistory,
+    selectedId,
+  ]);
 
   useEffect(() => {
     if (!job || !active) return;
@@ -618,6 +1056,11 @@ function App() {
           job: SearchJob;
         };
         setJob(snapshot.job);
+        if (!['running', 'validating'].includes(snapshot.job.state)) {
+          void refreshRun(snapshot.job.jobId).catch((caught: unknown) =>
+            setError(caught instanceof Error ? caught.message : String(caught)),
+          );
+        }
       } catch {
         setConnected(false);
       }
@@ -648,66 +1091,90 @@ function App() {
     setOptionsTotal(0);
     setOptionsNodeId(null);
     setOptionError('');
+    optionSearchMode.current = false;
     void loadOptions(selectedId, null).catch(() => undefined);
   }, [inspectorOpen, job?.jobId, selectedId, loadOptions]);
 
   useEffect(() => {
     if (!inspectorOpen || !job || !selectedId) return;
-    const query = optionSearch.trim();
-    if (!query && optionFilter === 'all') return;
-    if (optionsNodeId !== selectedId || !optionCursor) return;
-    let cancelled = false;
-    const generation = optionLoadGeneration.current;
-    let cursor: string | null = optionCursorRef.current;
-    setOptionLoading(true);
-    void (async () => {
-      try {
-        while (cursor && !cancelled) {
-          const page = await request<Page<LinkOption>>(
-            pageUrl(
-              `${API}/runs/${job.jobId}/nodes/${encodeURIComponent(selectedId)}/options`,
-              cursor,
-            ),
-          );
-          if (cancelled || generation !== optionLoadGeneration.current) return;
-          setOptions((previous) => {
-            const byId = new Map(
-              previous.map((option) => [option.optionId, option]),
-            );
-            page.items.forEach((option) => byId.set(option.optionId, option));
-            return [...byId.values()].sort(
-              (left, right) => left.orderIndex - right.orderIndex,
-            );
-          });
-          cursor = page.nextCursor;
-          setOptionCursor(cursor);
-          setOptionsTotal(page.totalCount);
-        }
-      } catch (caught) {
-        if (!cancelled && generation === optionLoadGeneration.current) {
-          setOptionError(
-            caught instanceof Error ? caught.message : String(caught),
-          );
-        }
-      } finally {
-        if (!cancelled && generation === optionLoadGeneration.current) {
-          setOptionLoading(false);
-        }
+    const query = optionSearch.trim().toLocaleLowerCase();
+    if (!query && optionFilter === 'all') {
+      const wasSearching = optionSearchMode.current;
+      optionSearchMode.current = false;
+      optionSearchAbort.current?.abort();
+      if (wasSearching) {
+        setOptionPage(0);
+        void loadOptions(selectedId, null).catch(() => undefined);
       }
-    })();
+      return;
+    }
+
+    optionSearchMode.current = true;
+    optionSearchAbort.current?.abort();
+    const controller = new AbortController();
+    optionSearchAbort.current = controller;
+    optionLoadGeneration.current += 1;
+    const generation = ++optionSearchGeneration.current;
+    let timer = 0;
+    setOptions([]);
+    setOptionSearchStartCursor(null);
+    setOptionSearchCursor(null);
+    setOptionSearchHasMore(false);
+    setOptionSearchOffset(0);
+    setOptionSearchHistory([]);
+    setOptionCursor(null);
+    setOptionBatchStartCursor(null);
+    setOptionBatchOffset(0);
+    setOptionBatchHistory([]);
+    setOptionPage(0);
+    setOptionsNodeId(selectedId);
+    setOptionLoading(true);
+    timer = window.setTimeout(() => {
+      void scanOptionBatch(
+        job.jobId,
+        selectedId,
+        query,
+        optionFilter,
+        null,
+        controller.signal,
+      )
+        .then((batch) => {
+          if (generation !== optionSearchGeneration.current) return;
+          setOptions(batch.options);
+          setOptionsTotal(batch.totalCount);
+          setOptionCursor(batch.nextCursor);
+          setOptionSearchCursor(batch.nextCursor);
+          setOptionSearchHasMore(batch.nextCursor !== null);
+        })
+        .catch((caught: unknown) => {
+          if (
+            generation === optionSearchGeneration.current &&
+            !controller.signal.aborted
+          ) {
+            setOptionError(
+              caught instanceof Error ? caught.message : String(caught),
+            );
+          }
+        })
+        .finally(() => {
+          if (generation === optionSearchGeneration.current) {
+            setOptionLoading(false);
+          }
+        });
+    }, 140);
     return () => {
-      cancelled = true;
-      if (generation === optionLoadGeneration.current) {
-        setOptionLoading(false);
+      window.clearTimeout(timer);
+      controller.abort();
+      if (optionSearchAbort.current === controller) {
+        optionSearchAbort.current = null;
       }
     };
   }, [
     inspectorOpen,
     job?.jobId,
+    loadOptions,
     optionFilter,
     optionSearch,
-    optionsNodeId,
-    optionRevision,
     selectedId,
   ]);
 
@@ -716,12 +1183,25 @@ function App() {
       !inspectorOpen ||
       !active ||
       !optionCue ||
-      optionCue.nodeId !== selectedId
+      optionCue.nodeId !== selectedId ||
+      optionSearch.trim() ||
+      optionFilter !== 'all'
     ) {
       return;
     }
-    void loadOptions(selectedId, null, true, false).catch(() => undefined);
-  }, [active, inspectorOpen, loadOptions, optionCue, selectedId]);
+    void loadOptions(selectedId, optionBatchStartCursor, false, false).catch(
+      () => undefined,
+    );
+  }, [
+    active,
+    inspectorOpen,
+    loadOptions,
+    optionCue,
+    optionBatchStartCursor,
+    optionFilter,
+    optionSearch,
+    selectedId,
+  ]);
 
   const selectedOptionsExtraction = useMemo(
     () =>
@@ -738,18 +1218,25 @@ function App() {
       !inspectorOpen ||
       !active ||
       !selectedId ||
+      optionSearch.trim() ||
+      optionFilter !== 'all' ||
       !selectedOptionsExtraction ||
       selectedOptionsExtraction.sequence <= optionExtractionSequence.current
     ) {
       return;
     }
     optionExtractionSequence.current = selectedOptionsExtraction.sequence;
-    void loadOptions(selectedId, null, true, false).catch(() => undefined);
+    void loadOptions(selectedId, optionBatchStartCursor, false, false).catch(
+      () => undefined,
+    );
   }, [
     active,
     inspectorOpen,
     loadOptions,
     selectedId,
+    optionBatchStartCursor,
+    optionFilter,
+    optionSearch,
     selectedOptionsExtraction?.sequence,
   ]);
 
@@ -763,22 +1250,31 @@ function App() {
 
   const selected =
     nodes.find((node) => node.nodeId === selectedId) ?? nodes[0] ?? null;
+  const treeSearchMatches = useMemo(() => {
+    const query = treeSearch.trim().toLocaleLowerCase();
+    if (!query) return [];
+    return nodes
+      .filter((node) => node.article.title.toLocaleLowerCase().includes(query))
+      .slice(0, 5);
+  }, [nodes, treeSearch]);
   const nodeById = useMemo(
     () => new Map(nodes.map((node) => [node.nodeId, node])),
     [nodes],
   );
   const graph = useMemo(() => {
-    const { positions, rendered } = layoutTree(nodes, NODE_WINDOW);
     const pathHighlight = getTreePathHighlight(
       path,
       treePathSteps,
-      new Set(rendered.map((node) => node.nodeId)),
+      new Set(nodes.map((node) => node.nodeId)),
     );
-    const flowNodes: Node<{ label: ReactNode }>[] = rendered.map((node) => ({
+    const flowNodes: Node<{ label: ReactNode }>[] = nodes.map((node) => ({
       id: node.nodeId,
-      position: positions.get(node.nodeId) ?? { x: 0, y: 0 },
+      position: treePositions.get(node.nodeId) ?? { x: 0, y: 0 },
       ariaLabel: `${node.article.title}, level ${node.depth + 1}, ${node.status}`,
-      focusable: true,
+      // The button inside the React Flow node is the keyboard target. Keeping
+      // the wrapper non-focusable avoids React Flow auto-panning/remounting the
+      // focused button when a user reaches an off-screen article by keyboard.
+      focusable: false,
       data: {
         label: (
           <button
@@ -836,8 +1332,8 @@ function App() {
       targetPosition: Position.Top,
       draggable: false,
     }));
-    const flowEdges: Edge[] = rendered
-      .filter((node) => node.parentId && positions.has(node.parentId))
+    const flowEdges: Edge[] = nodes
+      .filter((node) => node.parentId && treePositions.has(node.parentId))
       .map((node) => ({
         id: `${node.parentId}-${node.nodeId}${returnCue?.fromNodeId === node.nodeId && returnCue.toNodeId === node.parentId ? `-return-${returnCue.sequence}` : ''}`,
         source: node.parentId!,
@@ -881,7 +1377,15 @@ function App() {
       total: nodes.length,
       hiddenPathArticleCount: pathHighlight.hiddenArticleCount,
     };
-  }, [entryCue, nodes, path, returnCue, selectedId, treePathSteps]);
+  }, [
+    entryCue,
+    nodes,
+    path,
+    returnCue,
+    selectedId,
+    treePathSteps,
+    treePositions,
+  ]);
 
   function clearTraversalCues() {
     if (returnCueTimer.current !== null) {
@@ -928,7 +1432,7 @@ function App() {
         }),
       });
       setJob(result.job);
-      setNodes([]);
+      resetTree(result.job.jobId);
       setEvents([]);
       historyJobId.current = null;
       setPath(null);
@@ -967,7 +1471,7 @@ function App() {
     clearTraversalCues();
     setHasManuallyMoved(false);
     setJob(null);
-    setNodes([]);
+    resetTree(null);
     setEvents([]);
     historyJobId.current = null;
     setPath(null);
@@ -1026,6 +1530,15 @@ function App() {
 
   const registerViewport = useCallback((actions: ViewportActions) => {
     viewportActions.current = actions;
+  }, []);
+
+  const focusTreeNode = useCallback((nodeId: string) => {
+    setSelectedId(nodeId);
+    setFollowCurrent(false);
+    setHasManuallyMoved(true);
+    window.requestAnimationFrame(() =>
+      viewportActions.current?.centerNode(nodeId),
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -1340,6 +1853,18 @@ function App() {
               <section className="panel tree-panel">
                 <div className="result-jumps">
                   <a href="#exact-path">Jump to exact path</a>
+                  {path && (
+                    <button
+                      className="secondary small"
+                      type="button"
+                      disabled={destinationJumpLoading || treeLoading}
+                      onClick={() => void jumpToDestination()}
+                    >
+                      {destinationJumpLoading
+                        ? 'Loading destination…'
+                        : 'Jump to destination'}
+                    </button>
+                  )}
                 </div>
                 <div className="section-heading">
                   <div>
@@ -1350,20 +1875,19 @@ function App() {
                     {graph.total} of {treeTotal} articles loaded
                   </span>
                 </div>
-                {treeTotal > NODE_WINDOW && (
+                {graph.total < treeTotal && (
                   <p className="helper">
-                    The canvas displays the first {NODE_WINDOW} recorded
-                    articles in traversal order. The complete event record
-                    remains available from the run history API.
+                    {treeTotal - graph.total} recorded article(s) are not yet
+                    loaded into the canvas. Load them in bounded pages to
+                    explore the complete recorded tree.
                   </p>
                 )}
                 {path && graph.hiddenPathArticleCount > 0 && (
                   <p className="helper" role="status">
                     {graph.hiddenPathArticleCount} of {path.pathClickCount + 1}{' '}
-                    articles on the recorded path are outside this {NODE_WINDOW}
-                    -article canvas window. The exact path below retains the
-                    complete route; only recorded path nodes and edges in the
-                    visible window are highlighted.
+                    recorded path articles are outside the loaded canvas pages.
+                    The exact path below retains every observed step; loading
+                    more recorded articles extends path highlighting.
                   </p>
                 )}
                 <div
@@ -1386,10 +1910,45 @@ function App() {
                     <span className="helper">
                       Manual pan or article selection turns following off.
                     </span>
+                    <label className="tree-search">
+                      Find loaded article
+                      <input
+                        type="search"
+                        aria-label="Find loaded article"
+                        value={treeSearch}
+                        onChange={(event) => setTreeSearch(event.target.value)}
+                        placeholder="Search title"
+                      />
+                    </label>
+                    {treeSearch.trim() && (
+                      <div className="tree-search-results" role="status">
+                        {treeSearchMatches.length > 0 ? (
+                          treeSearchMatches.map((node) => (
+                            <button
+                              className="secondary small"
+                              type="button"
+                              key={node.nodeId}
+                              onClick={() => {
+                                setTreeSearch('');
+                                focusTreeNode(node.nodeId);
+                              }}
+                            >
+                              {node.article.title} · depth {node.depth}
+                            </button>
+                          ))
+                        ) : (
+                          <span>
+                            No loaded article matches. Load more recorded
+                            articles to continue searching.
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <ReactFlow
                     nodes={graph.flowNodes}
                     edges={graph.flowEdges}
+                    onlyRenderVisibleElements
                     fitView
                     fitViewOptions={{ padding: 0.2 }}
                     nodesConnectable={false}
@@ -1448,6 +2007,25 @@ function App() {
                     <Controls />
                   </ReactFlow>
                 </div>
+                {(treeCursor || graph.total < treeTotal) && (
+                  <div className="tree-pagination">
+                    <button
+                      className="secondary"
+                      type="button"
+                      disabled={treeLoading || !treeCursor}
+                      onClick={() => void loadMoreTree()}
+                    >
+                      {treeLoading
+                        ? 'Loading recorded articles…'
+                        : `Load next ${Math.min(TREE_PAGE_SIZE, Math.max(1, treeTotal - graph.total))} recorded articles`}
+                    </button>
+                  </div>
+                )}
+                {treeError && (
+                  <p className="error" role="alert">
+                    {treeError}
+                  </p>
+                )}
               </section>
             </section>
             <section className="panel path-panel">
@@ -1921,25 +2499,44 @@ function App() {
                           <button
                             className="secondary small"
                             type="button"
-                            disabled={optionPage === 0}
-                            onClick={() =>
-                              setOptionPage((page) => Math.max(0, page - 1))
+                            disabled={
+                              optionLoading ||
+                              (optionPage === 0 &&
+                                (optionSearch.trim() || optionFilter !== 'all'
+                                  ? optionSearchHistory.length === 0
+                                  : optionBatchHistory.length === 0))
                             }
+                            onClick={() => {
+                              if (optionPage > 0) {
+                                setOptionPage((page) => Math.max(0, page - 1));
+                              } else if (
+                                optionSearch.trim() ||
+                                optionFilter !== 'all'
+                              ) {
+                                void loadPreviousOptionMatchBatch();
+                              } else void loadPreviousOptionPage();
+                            }}
                           >
                             Previous
                           </button>
                           <span>
                             {filteredOptions.length === 0
                               ? 0
-                              : optionPage * 5 + 1}
+                              : optionSearch.trim() || optionFilter !== 'all'
+                                ? optionSearchOffset + optionPage * 5 + 1
+                                : optionBatchOffset + optionPage * 5 + 1}
                             –
                             {Math.min(
-                              optionPage * 5 + 5,
-                              filteredOptions.length,
+                              optionSearch.trim() || optionFilter !== 'all'
+                                ? optionSearchOffset + optionPage * 5 + 5
+                                : optionBatchOffset + optionPage * 5 + 5,
+                              optionSearch.trim() || optionFilter !== 'all'
+                                ? optionSearchOffset + filteredOptions.length
+                                : optionBatchOffset + filteredOptions.length,
                             )}{' '}
                             of{' '}
                             {optionSearch.trim() || optionFilter !== 'all'
-                              ? filteredOptions.length
+                              ? `${optionSearchOffset + filteredOptions.length}${optionSearchHasMore ? '+' : ''}`
                               : optionsTotal}
                           </span>
                           <button
@@ -1948,28 +2545,25 @@ function App() {
                             disabled={
                               optionLoading ||
                               (optionPage * 5 + 5 >= filteredOptions.length &&
-                                (optionSearch.trim() !== '' ||
-                                  optionFilter !== 'all' ||
-                                  !optionCursor))
+                                (optionSearch.trim() || optionFilter !== 'all'
+                                  ? !optionSearchHasMore
+                                  : !optionCursor))
                             }
                             onClick={() => {
+                              if (
+                                optionPage * 5 + 5 >= filteredOptions.length &&
+                                (optionSearch.trim() || optionFilter !== 'all')
+                              ) {
+                                void loadNextOptionMatchBatch();
+                                return;
+                              }
                               if (
                                 optionPage * 5 + 5 >= options.length &&
                                 optionCursor &&
                                 !optionSearch.trim() &&
                                 optionFilter === 'all'
                               ) {
-                                void loadOptions(
-                                  selected.nodeId,
-                                  optionCursor,
-                                  false,
-                                  false,
-                                )
-                                  .then((page) => {
-                                    if (page)
-                                      setOptionPage((current) => current + 1);
-                                  })
-                                  .catch(() => undefined);
+                                void loadNextOptionPage();
                               } else setOptionPage((page) => page + 1);
                             }}
                           >
@@ -2022,9 +2616,6 @@ function GraphViewportActions({
   const { fitView, getNode, getViewport, setCenter, setViewport } =
     useReactFlow();
   const fitState = useRef<'pending' | 'initial' | 'terminal'>('pending');
-  useEffect(() => {
-    onViewportReady({ getViewport, setViewport });
-  }, [getViewport, onViewportReady, setViewport]);
   const centerNode = useCallback(
     (nodeId: string | null) => {
       if (!nodeId) return;
@@ -2046,6 +2637,9 @@ function GraphViewportActions({
     },
     [getNode, setCenter],
   );
+  useEffect(() => {
+    onViewportReady({ getViewport, setViewport, centerNode });
+  }, [centerNode, getViewport, onViewportReady, setViewport]);
 
   useEffect(() => {
     if (

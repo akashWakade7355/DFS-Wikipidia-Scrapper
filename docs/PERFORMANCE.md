@@ -377,3 +377,64 @@ This UI milestone did not run another live performance matrix or change the rele
 The React Flow canvas remains capped at 100 nodes. Exact path emphasis now comes only from the recorded reconstructed path steps (source, actual option ID, and next article), rather than an inferred parent chain. When a path is longer than the visible tree window, the UI reports the hidden route-article count and does not draw or imply those hidden nodes/edges are visible. The application loads only the bounded path page needed to compare the visible window. The unsuccessful explored branches stay in the tree with their existing state styling. Existing dark/light themes, reduced-motion behavior and live event-driven active/backtracking cues remain in force.
 
 No dedicated large-tree rendering benchmark was run for this milestone. The prior 100,000-record fixture confirmed that tree layout itself takes only the first 100 records; UI Module 5 remains the planned point for large-scale rendering optimization. UI Module 4's local fixture checks passed: 21 unit/integration test files (153 tests) and 12 Playwright tests. The production build completed at **545.43 kB minified / 169.71 kB gzip**; the existing Vite 500 kB warning and two upstream Zod annotation notices remain. The tests used isolated local fixtures and no live Wikipedia search.
+
+## Post-release UI Module 5 — tree, inspector and frontend performance
+
+### Environment and method
+
+Measurements were taken on macOS arm64 with Node.js 24.14 and headless Playwright Chromium. The dedicated fixture API and Vite UI used loopback ports 3104 and 5181, server reuse disabled. The tests intercepted and aborted `https://en.wikipedia.org/**`; the fixture API injected `FixtureProvider`, so these measurements made no external Wikipedia requests and did not use Kiwix or SQLite. Each 100, 500, 1,000 and 5,000 article deep-chain search was repeated three times in one browser process. Results below are medians of those three runs. The optional 10,000 browser stress run was not run. Separate pure layout timings are medians of seven calls per case.
+
+The previous implementation's recorded one-run 5,000-article baseline took **108,391 ms** to finish the fixture search and show the initial tree view, then **12,788 ms** to load the remaining recorded pages in the benchmark harness. Total measured duration was **121,179 ms**. The previous UI only laid out the first 100 records: its layout timings were 0.085 ms for 100 input records, 0.074 ms for 500, 0.036 ms for 1,000 and 0.036 ms for 5,000. That was a capped workload, so those layout numbers are not an equivalent all-node comparison.
+
+The 108-second search bottleneck was traced to `InMemoryRunStore.appendEvent`: on every event it copied and serialized the full growing event history and partial node set to recompute its byte count. Incremental exact byte deltas replaced that repeated full-history scan; configured record and aggregate storage caps and the finalization reserve remain unchanged. The current comparison below includes that store fix as well as progressive tree loading and viewport-aware React Flow rendering. No DFS traversal code changed.
+
+### Deep-chain fixture results
+
+`First tree article` is time from Start click to the first rendered article button. `Search complete` is time from Start click through the budget-reached terminal result. `Load remaining pages` measures the subsequent explicit loading of all other stored tree pages and their UI updates. Zoom response is the measured click-to-viewport-change time after loading all pages.
+
+| Recorded articles | First tree article, median | Search complete, median | Load remaining pages, median | React Flow article nodes mounted at sample | Browser heap sample | Zoom response, median |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 385 ms | 393 ms | 27 ms | 100 | 27.6 MB | 38 ms |
+| 500 | 316 ms | 492 ms | 430 ms | 8 | 27.6 MB | 39 ms |
+| 1,000 | 324 ms | 537 ms | 623 ms | 8 | 27.6 MB | 24 ms |
+| 5,000 | 385 ms | 1,182 ms | 11,799 ms | 8 | 27.6 MB | 20 ms |
+
+The 5,000 case's median total for search plus loading the remaining pages was **12,988 ms**, compared with the prior **121,179 ms**: about **9.33× faster**, or **89.3% less elapsed time** in this fixture. Search completion alone fell from 108,391 ms to a 1,182 ms median (about **91.7× faster**). The store's previous whole-history serialization was the main source of this end-to-end improvement; the 11.8-second remaining-page load shows that transferring, parsing and incrementally updating 5,000 tree records is still a material cost. These are synthetic local fixtures, not expected live Wikipedia timings.
+
+The 5,000 run loaded all 5,000 recorded articles but had eight `.react-flow__node` article components mounted at the measurement point (0.16% of the loaded records). React Flow may mount more nodes when a larger region is visible; the 100-article runs mounted all 100 in two of three repetitions. This is viewport-aware mounting, not a hard component-count guarantee. Progressive tree API page size is 200; no tree records are silently omitted from the navigation controls. Article title search reports that it covers loaded records, and the destination action loads saved pages until the canonical target is present.
+
+### Layout and wide-tree measurements
+
+| Articles supplied to layout | Previous layout output | Previous median | Current deep-chain output | Current deep-chain median | Current wide-tree output | Current wide-tree median |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 100 | 0.085 ms | 100 | 0.022 ms | 100 | 0.006 ms |
+| 500 | 100 | 0.074 ms | 500 | 0.072 ms | 500 | 0.030 ms |
+| 1,000 | 100 | 0.036 ms | 1,000 | 0.103 ms | 1,000 | 0.071 ms |
+| 5,000 | 100 | 0.036 ms | 5,000 | 0.689 ms | 5,000 | 0.407 ms |
+
+The current wide fixture has one root and all other articles at depth one. It verifies that lane assignment remains linear and non-overlapping at these sizes; it is a layout-only benchmark, not a browser render benchmark. A 100,000-node deterministic layout test also verifies all positions are assigned. Deep and wide layouts use the same stable depth/lane coordinates. Very wide trees can require substantial horizontal panning, and same-depth nodes are not centered beneath their parent; no alternative layout design was introduced.
+
+### Inspector and memory observations
+
+A high-degree fixture with 2,000 saved hyperlinks was searched five times across the repeated benchmark runs. The median observed-link search took **311 ms**; one matching result was displayed, and the current search/manual-browsing batch is capped at 50 options. The browser-reported heap sample was 18.2 MB before and after the measured query. Scans use existing stored run-option pages, preserve original order and recorded score data, and abort old query requests. No Wikipedia request was observed.
+
+`performance.memory.usedJSHeapSize` reported 27.6 MB at the end of each current tree sample, including 5,000 loaded records. An earlier single baseline sample reported 304 MB, but neither run collected a controlled peak or forced comparable garbage collection. Because these are one-point browser heap snapshots and not process peak RSS, they do **not** support a quantified memory reduction claim. The browser still retains loaded article records to support navigation; only visible React Flow node elements are bounded by the current viewport.
+
+### Bundle composition
+
+The previous frontend emitted one 545.43 kB minified JS chunk (169.71 kB gzip), triggering Vite's 500 kB warning. With dependency manual chunks, the current build emits:
+
+| Chunk | Minified | Gzip |
+|---|---:|---:|
+| App and shared runtime | 353.14 kB | 106.17 kB |
+| React Flow | 193.26 kB | 63.68 kB |
+| Scheduler | 3.61 kB | 1.58 kB |
+| **Total JavaScript** | **550.01 kB** | **171.43 kB** |
+
+The largest chunk is 35.2% smaller and each JavaScript chunk is under 500 kB; the Vite size warning no longer appears because chunking is real, not because its threshold was raised. Total JavaScript grew by 4.58 kB minified (1.72 kB gzip), and the chunks are still all required for initial page use. This improves chunk composition and caching boundaries, not total transfer size. The build still emits two upstream Zod annotation notices.
+
+### Coverage and limits
+
+The fixture E2E suite verifies a successful 102-article path, exact path paging/highlighting, destination loading/focus, progressive loading and loaded/unloaded notices, both themes, reduced motion, inspector operation during traversal, keyboard activation, cancellation and restart. All performance suites block external Wikipedia requests. A separate tree layout test covers a wide branch; the 5,000 browser benchmark is a deep chain. The current browser benchmark does not measure a 5,000-node wide canvas, peak browser process memory, or long-duration cache growth. Large non-fixture live searches remain bounded by existing request and storage limits and were not run here.
+
+The supported result is a local UI-performance milestone, not a claim of universal search speed. Guided DFS, option scoring/order, backtracking, canonical checks, exact path reconstruction, provider priority, Kiwix/Live source isolation, cancellation, SSE contracts and request protections remain unchanged. No dataset was downloaded, no environment file was changed, and no commit or push was made.

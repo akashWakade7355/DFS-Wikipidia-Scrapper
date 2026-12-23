@@ -46,6 +46,7 @@ describe('run REST API', () => {
     const tree = await client
       .get(`/api/runs/${jobId}/tree?limit=2`)
       .expect(200);
+    expect(tree.body.totalCount).toBe(summary.body.job.metrics.uniqueVisits);
     expect(
       tree.body.items.map((node: { nodeId: string }) => node.nodeId),
     ).toEqual(['1', '2']);

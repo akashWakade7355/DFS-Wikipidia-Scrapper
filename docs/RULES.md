@@ -235,4 +235,14 @@ Module 5 final verification followed the existing evidence and safety rules with
 - Preserve the finalized node/edge geometry, canvas cap, themes and inspector. Active-node, traversal-edge, backtrack, destination and successful-path cues MUST be driven by recorded traversal/path data and honor reduced motion.
 - Highlight successful route edges only when the actual `NavigationPath` step's `from`, `optionId` and `next` match the observed tree edge. Do not infer path edges from ancestry. Keep non-path branches visible, and identify path articles outside the first 100 canvas nodes.
 - Keep tests fixture-backed and ports isolated. Verify mode-field rejection, guided priority/ties, DFS/backtracking/cycles/budgets/cancellation, exact path, visual states, both themes and inspector behavior during an active run. Do not make live Wikipedia calls for deterministic coverage.
-- Do not implement UI Module 5, commit, push, merge, download another dataset, alter provider/cache/database behavior, or change the existing API request protections.
+- At the UI Module 4 checkpoint, defer UI Module 5 until separately authorized. That stop was later superseded by the owner approval recorded in §20. No commit, push, merge, dataset download, provider/cache/database change or API-protection change is authorized by that earlier milestone.
+
+## 20. Owner-approved UI Module 5 rules
+
+- The fixed first-100-node window is removed. Read the existing paged tree API in bounded 200-node increments, disclose loaded versus total tree records, and keep further pages accessible through explicit navigation. Do not pass beyond available recorded evidence or report unloaded nodes as visible.
+- Use viewport-aware React Flow rendering; do not mount every loaded article component at once. Keep assigned positions stable across page appends, preserve connected observed parent-child edges, and keep the established oval/Bézier design and exact path truthfulness.
+- The separate exact path must stay fully accessible even when longer than 100 articles. A destination-navigation action may load saved tree pages and center the canonical target only when that recorded node exists; it may not fabricate a path edge.
+- Keep inspector queries bounded and abort obsolete reads. Use only same-origin saved options, preserve original order and recorded Guided evidence, and never request external Wikipedia data while inspecting.
+- Keep all store limits and request protections. Any storage-accounting optimization must preserve exact byte accounting, existing capacity/finalization reserves, and regression coverage.
+- Measure local fixture behavior repeatedly and identify the environment, timing scope and noise/peak-memory limitations. Do not claim a speed or memory improvement from incomparable measurements. Do not increase Vite's chunk threshold to suppress a warning.
+- Run the full formatting, Markdown, lint, typecheck, unit/integration, E2E, performance fixture, build and diff checks. Do not commit, push or merge without separate owner authorization.

@@ -16,4 +16,14 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          scheduler: ['scheduler'],
+          'react-flow': ['@xyflow/react'],
+        },
+      },
+    },
+  },
 });

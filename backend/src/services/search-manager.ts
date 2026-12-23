@@ -3,6 +3,7 @@ import {
   DEFAULT_ARTICLE_BUDGET,
   SearchInputSchema,
   SearchMetricsSchema,
+  TraversalEventSchema,
   emptySearchProfile,
   type OperationalLimits,
   type SearchInput,
@@ -344,14 +345,20 @@ export class SearchManager {
       signal: controller.signal,
       maxDurationMs: this.liveOperationalLimits.maxRunDurationMs,
       onEvent: (event) => {
+        if (event.kind === 'run_finished') {
+          return this.store.appendEvent(runId, ownerId, event);
+        }
         const accepted = this.store.appendEvent(runId, ownerId, event);
         if (accepted) this.publish(runId, event);
         return accepted;
       },
     });
+    const lastEvent = result.events.at(-1);
+    const terminalEvent = lastEvent?.kind === 'run_finished' ? lastEvent : null;
 
     try {
       this.store.saveResult(runId, ownerId, result);
+      if (terminalEvent) this.publish(runId, terminalEvent);
     } catch (error) {
       if (
         !(error instanceof RunStoreError) ||
@@ -369,6 +376,18 @@ export class SearchManager {
         reason,
         result.profile,
       );
+      if (terminalEvent) {
+        this.publish(
+          runId,
+          TraversalEventSchema.parse({
+            ...terminalEvent,
+            status: 'incomplete',
+            reason,
+            metrics: result.metrics,
+            profile: result.profile,
+          }),
+        );
+      }
       return {
         ...result,
         status: 'incomplete',
