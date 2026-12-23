@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | DESIGN.md |
-| Version | 1.6 |
-| Status | UI Modules 1–3 complete; Module 5 behavior preserved |
-| Requirements baseline | PRD.md v1.8 |
-| Technical baseline | ARCHITECTURE.md v1.8 |
-| Scope | MVP: Strict or Guided source-to-destination DFS Path Finder |
+| Version | 1.7 |
+| Status | UI Modules 1–4 complete; performance behavior preserved |
+| Requirements baseline | PRD.md v1.9 |
+| Technical baseline | ARCHITECTURE.md v1.9 |
+| Scope | MVP: Guided source-to-destination DFS Path Finder |
 | Visual direction | Dark-default theme toggle, graph-first technical workspace with vertical results and event-driven traversal animation |
 
 > This document specifies the frontend experience, visual language, component behavior and design acceptance criteria. It is not application implementation. The original branching-tree and linear-link sketches supplied by the owner are the conceptual references. The previous animated preview is illustrative, not evidence of a real Wikipedia route or finalized interface.
@@ -109,7 +109,7 @@ Only source and destination are required user-entered input fields; maximum arti
 - Labels: Source article URL, Destination article URL, Maximum unique articles.
 - Both URL fields have clear required indicators; use type/url and accessible descriptive help, paste-friendly controls and full-value interaction even when a long URL is visually shortened.
 - Budget accepts integer 1–100,000, with explicit default. Applicable live request/time limits and data-source constraints are displayed near Start; distinguish requested article budget from operational caps.
-- Do not display a provider or fixture-demo selector. The traversal selector is separate. Identify the actual configured Kiwix/Live source provenance and show an actionable unavailable message if no runtime source can retrieve the requested input.
+- Do not display a provider, fixture-demo or traversal selector. Guided DFS is the only traversal algorithm. Identify the actual configured Kiwix/Live source provenance and show an actionable unavailable message if no runtime source can retrieve the requested input.
 - Enable Start only when local shape checks pass on both URLs and budget. Resolve article identities on the backend after Start; display a brief Validating state, actionable missing/invalid URL messages and provider-error states.
 - About DFS is a small nonessential educational explanation, expandable inline; not a separate feature or route. Avoid mandatory tutorials.
 - Use plain CTA “Start search”. Show “Validating…” / “Starting…” while a request is pending, not an endless spinner. Prevent duplicate starts. Restore inputs after invalid validation and focus the first invalid field or error summary.
@@ -329,21 +329,23 @@ Accessibility target: WCAG 2.2 AA relevant to the MVP. Normal text should meet 4
 | RunHeader / StatusSummary / MetricStrip | Actual source-target titles, source/status, counters, cancellation and outcome. |
 | LiveActivity / StackBreadcrumb | Authoritative current activity and bounded active stack; event history stays in backend records and feeds graph state without a visible history panel. |
 | ExplorationTree / ArticleNode / ReferenceNode / TreeControls | Bounded React Flow tree, actual node statuses, collapsed groups, selection and focus. |
-| NodeInspector / LinkOptionList | Existing selected-article metadata, observed outgoing option counts, ordered options, context, provenance and Guided rationale; hidden in Module 1 for possible Module 3 reuse. |
+| NodeInspector / LinkOptionList | Full-screen recorded article metadata, observed outgoing option counts, ordered options, context, provenance and available Guided rationale; opened from a visible tree node without a permanent panel. |
 | NavigationPath / PathStep | Separate ordered clickable hierarchy, exact observed labels/hrefs, redirect details, source and target. |
 | StateNotice / EmptyState / ErrorSummary | Clear truthful status and partial-result/error messaging. |
 | Shared controls | Buttons, links, inputs, status labels, pagination, focus treatment and surface styles. |
 
 Components consume shared application contracts. They do not implement graph traversal or direct Wikipedia requests in the browser. Approved architecture owns data access and lifecycle. Reusable design tokens and components should prevent inconsistent node colors, copy or metrics across screens.
 
-## 12. Design acceptance checklist
+## 12. Original design acceptance checklist and later amendments
+
+The staged items below describe the approved baseline at initial implementation. UI Modules 1–4 later supersede the inspector, mode, theme and bounded path-visualization details; the current behavior is specified in §§17–20 and status is recorded in TASKS.md/MEMORY.md.
 
 - [ ] Initial screen requires both empty-on-load source and destination URL fields; no source-only mode, default submitted URLs or premature Start.
 - [ ] User can clearly distinguish article budget usage, path clicks, unique visits and backtracks.
 - [ ] Live graph/metrics represent actual backend events, real current state and data-source status.
 - [ ] The current tree presents the first bounded window of recorded first-visit branches and actual path nodes, without inventing duplicate visits. Complete records remain available through the backend API; additional UI paging is deferred.
-- [ ] Visible graph nodes display observed outgoing option counts separately from visited children. Full option inspection, including unknown/partial status, remains in stored records and is deferred to the Module 3 inspector.
-- [ ] Current Module 1 interface intentionally hides the article inspector and visible event history. Existing option/history records and APIs remain available; the full-screen inspector is deferred to Module 3.
+- [x] Visible graph nodes display observed outgoing option counts separately from visited children. Full option inspection, including unknown/partial status, is available in the Module 3 full-screen inspector.
+- [x] The permanent inspector, visible article list and history panel are absent. Selecting any visible node opens the full-screen article inspector using stored records and APIs.
 - [ ] Successful path highlighting does not hide other recorded branches.
 - [ ] The separate linear hierarchy shows source, every intermediate article and destination, exact captured link labels/URLs/contexts and truthful path click count. It contains no backtracking.
 - [ ] Multiple-route test shows the first DFS route, even if a shorter route exists; no “shortest” or “only route” label.
@@ -351,7 +353,7 @@ Components consume shared application contracts. They do not implement graph tra
 - [ ] The graph renders a bounded first window of at most 100 nodes; the backend retains complete tree/history records. Deep path presentation remains paged and no full graph is rendered.
 - [ ] Desktop and mobile widths have no unwanted horizontal page overflow, clipping or overlapping controls; keyboard and reduced-motion behavior pass checks.
 - [ ] Text, states, focus and essential graph marks pass contrast/accessibility review; no meaning is color-only.
-- [ ] Runtime searches use Live Wikipedia only; internal mock/fixture providers are reachable only through automated test injection and never through the frontend or public API.
+- [x] Runtime retrieval uses memory and source-aware SQLite caches, optional local Kiwix and protected Live Wikipedia fallback. Internal fixture providers are reachable only through automated test injection and never through the frontend or public API.
 - [ ] UI implements PRD v1.6 and architecture contracts without adding BFS, source-only exploration, login, persistent history or unapproved controls.
 
 ## 13. Approved design decisions and change control
@@ -377,23 +379,21 @@ This is the approved version 1.0 design baseline. The implementation must preser
 - WCAG 2.2 contrast guidance: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum
 - Reduced-motion media feature: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/%40media/prefers-reduced-motion
 
-## 15. Owner-approved Module 4 interface addition
+## 15. Performance Module 4 design record — relevance evidence
 
-The existing search form has a compact traversal-mode selector with **Strict DFS** selected by default and **Guided DFS** as the second option. The helper text says that guided mode prioritizes relevant observed links, remains depth-first and does not guarantee the shortest path. The selector does not alter the established responsive form layout or result arrangement.
-
-In Guided mode the existing article option inspector retains original hyperlink order and displays each candidate's guided priority rank, numeric score and available reasons (canonical destination match, exact title/label, title similarity, keyword overlap, label similarity and local context overlap). A guided rank is distinct from DOM `orderIndex`; no low-score option is hidden. Strict mode communicates original-order traversal and does not show fabricated relevance evidence. The selected mode is visible in run results and uses the existing accessible labels, adaptive theme and responsive behavior.
+Guided DFS is the only supported traversal algorithm. The existing article option inspector retains original hyperlink order and displays each candidate's relevance priority rank, numeric score and available reasons (canonical destination match, exact title/label, title similarity, keyword overlap, label similarity and local context overlap). A rank is distinct from DOM `orderIndex`; no low-score option is hidden. Scores and reasons appear only when the stored option record includes relevance evidence. Guided DFS remains a stack-based traversal and does not guarantee the shortest path.
 
 ## 17. Owner-approved Module 1 interface restructuring
 
 On 2026-12-22, the owner approved a staged interface update. This section supersedes the earlier visible inspector, text/tree-list and activity/history-panel layouts described above. The tree now uses the entire content width and a taller responsive canvas. The permanent inspector, accessible article list and visible traversal/backtracking history section are removed. Search controls, metrics, exact path, theme, responsive styling, React Flow, minimap, zoom/pan/focus controls and follow-current remain.
 
-Graph node buttons retain keyboard focus, article/depth/status accessible names, and selected state. Selecting a node still updates its selected ID and triggers the existing option request; the inspector markup, types, option pagination and Guided rationale remain hidden and available for the future Module 3 view. Backend tree/options/history and SSE contracts are unchanged. Event processing and backtracking records still drive graph states and return cues. The current visible graph is a first window of 100 nodes; the removed article list had provided a UI paging affordance, so later approved work must decide how to navigate deeper recorded tree windows.
+At the Module 1 checkpoint, graph-node buttons retained keyboard focus, article/depth/status accessible names and selected state. Selecting a node updated its selected ID and triggered the existing option request; the inspector remained hidden for the future Module 3 view. UI Module 3 later implemented the full-screen inspector, and UI Module 4 refined the key interaction. Backend tree/options/history and SSE contracts remained unchanged. Event processing and backtracking records drive graph states and return cues. The visible graph remains a first window of 100 nodes; the removed article list had provided a UI paging affordance, so deeper tree-window navigation remains deferred.
 
-UI Module 2 was later authorized and is complete; see §18. UI Module 3 full-screen inspection remains unstarted and requires separate authorization.
+UI Module 2, Module 3 and Module 4 were later authorized and are complete; see §§18–20.
 
 ## 16. Module 5 final UI verification
 
-The existing design was kept unchanged through final integration. Playwright verified Strict and Guided mode, actual fixture-backed progress/tree/path rendering, guided priority explanation, light/dark theme adaptation, mobile layout and reduced-motion behavior, truthful zero-click and budget-limited outcomes, cancellation with retained partial results, and starting a new search after cancellation. Rendered source and snapshot labels remain driven by recorded article/link provenance; the live benchmark additionally verified that all five Guided-found paths matched their corresponding stored hyperlink options and source snapshot records. No source selector, unrelated UI control or second frontend traversal was added.
+The existing design was kept unchanged through final integration. Historical Playwright checks covered both then-supported traversal modes, fixture-backed progress/tree/path rendering, relevance explanation, light/dark themes, mobile layout, reduced motion, zero-click and budget outcomes, cancellation and restart. UI Module 4 later removed Strict DFS and the mode selector. Source and snapshot labels remain driven by recorded article/link provenance.
 
 ## 18. Owner-approved UI Module 2 — exploration tree and theme
 
@@ -428,3 +428,11 @@ Verification uses deterministic fixture-backed Playwright journeys for both them
 Use a full-height themed surface, sticky header and scrollable content with a restrained max-width information area. Stack article and relationship cards on narrow viewports; keep fields and option evidence readable without horizontal overflow. Reuse existing semantic theme tokens, focus styling and reduced-motion preferences. The inspector must retain contrast and keyboard access in both light and dark modes.
 
 Verification: deterministic E2E fixtures cover mouse and keyboard opening, Escape and button close, focus trap and restoration, viewport/zoom restoration, accurate article and relationship data, option order and backend pagination, cross-page search, visited filters, both themes, active traversal updates and no direct Wikipedia request. The fixture API and Vite app use dedicated ports with Playwright reuse disabled; if either port is occupied, startup fails instead of attaching to an unrelated app. The 100-node canvas cap and oval/Bézier tree remain unchanged.
+
+## 20. Owner-approved UI Module 4 — Guided DFS only and traversal visualization
+
+The search form contains no traversal-mode selector. A concise explanation states that Guided DFS scores observed links, remains depth-first, and does not guarantee the shortest path. The run header consistently identifies Guided DFS. The frontend omits `traversalMode` from start requests, and shared contracts reject the obsolete field.
+
+Preserve the finalized oval articles, dashed smooth Bézier edges, top-to-bottom hierarchy, full-width canvas and both themes. The current node uses its recorded active state; `node_entered` adds a brief node cue and current-colored dashed edge travel animation. A real `branch_returned` event creates a distinct dashed amber parent-return cue labelled “DFS return”; it never creates a reverse Wikipedia edge. Visited, backtracked, failed, destination-found and successful-path states use distinct text and visual styling. Reduced-motion settings disable movement without delaying or changing traversal events.
+
+Path highlighting comes only from the stored exact navigation path's source, option IDs and next article identities. It does not infer a route from graph adjacency. Explored branches outside the exact route remain visible inside the existing 100-node cap. The interface identifies how many route articles are outside that canvas window and says that only visible recorded path steps are highlighted. The separate full-screen inspector remains openable during traversal and shows the recorded Guided priority score and reasons without affecting run or theme state.

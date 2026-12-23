@@ -25,7 +25,6 @@ describe('shared runtime contracts', () => {
       sourceUrl: 'https://en.wikipedia.org/wiki/A',
       targetUrl: 'https://en.wikipedia.org/wiki/B',
       maxArticles: DEFAULT_ARTICLE_BUDGET,
-      traversalMode: 'strict',
     });
   });
 
@@ -62,7 +61,6 @@ describe('shared runtime contracts', () => {
     expect(StartSearchRequestSchema.parse(input)).toMatchObject({
       provider: 'live',
       maxArticles: DEFAULT_ARTICLE_BUDGET,
-      traversalMode: 'strict',
     });
     expect(
       StartSearchRequestSchema.safeParse({ ...input, provider: 'fixture' })
@@ -70,17 +68,22 @@ describe('shared runtime contracts', () => {
     ).toBe(false);
   });
 
-  it('accepts Guided DFS while keeping Strict DFS the default', () => {
+  it('rejects obsolete traversal-mode fields instead of silently accepting them', () => {
     const input = {
       sourceUrl: 'https://en.wikipedia.org/wiki/A',
       targetUrl: 'https://en.wikipedia.org/wiki/B',
     };
 
     expect(
-      SearchInputSchema.parse({ ...input, traversalMode: 'guided' }),
-    ).toMatchObject({ traversalMode: 'guided' });
+      SearchInputSchema.safeParse({ ...input, traversalMode: 'strict' })
+        .success,
+    ).toBe(false);
     expect(
-      SearchInputSchema.safeParse({ ...input, traversalMode: 'breadth-first' })
+      SearchInputSchema.safeParse({ ...input, traversalMode: 'guided' })
+        .success,
+    ).toBe(false);
+    expect(
+      StartSearchRequestSchema.safeParse({ ...input, traversalMode: 'strict' })
         .success,
     ).toBe(false);
   });

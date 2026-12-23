@@ -3,14 +3,14 @@
 | Field | Value |
 |---|---|
 | Document | TASKS.md |
-| Version | 2.0 |
-| Status | M7, performance Modules 1–5 and post-release UI Modules 1–3 verified |
-| Scope | P0 English Wikipedia source-to-destination Strict DFS and Guided DFS |
-| Baselines | PRD.md v1.8; ARCHITECTURE.md v1.8; DESIGN.md v1.6; RULES.md v1.5 |
+| Version | 2.1 |
+| Status | M7, performance Modules 1–5 and post-release UI Modules 1–4 verified |
+| Scope | P0 English Wikipedia source-to-destination Guided DFS |
+| Baselines | PRD.md v1.9; ARCHITECTURE.md v1.9; DESIGN.md v1.7; RULES.md v1.6 |
 | Approach | Algorithm-first, fixture-first, incremental vertical integration |
-| Current implementation progress | 30/30 core tasks, performance Modules 1–5 and post-release UI Modules 1–3 complete |
-| Current milestone | Post-release UI Module 3 complete; wait for approval before UI Module 4 |
-| Start authorization | GRANTED — T01–T30, performance Modules 1–5, final main integration and UI Modules 1–3; no UI Module 4 or public deployment authorization |
+| Current implementation progress | 30/30 core tasks, performance Modules 1–5 and post-release UI Modules 1–4 complete |
+| Current milestone | UI Module 4 complete; stop for owner review before UI Module 5 |
+| Start authorization | GRANTED — T01–T30, performance Modules 1–5, final main integration and UI Modules 1–4; no UI Module 5 or public deployment authorization |
 
 ## 1. Purpose and execution policy
 
@@ -252,6 +252,8 @@ Implementation task count: 30. Planning tasks are separate. Milestones are arran
 
 ## Post-release performance follow-up — 2026-12-20 (outside T01–T30)
 
+> Current runtime status is recorded by UI Module 4 (§20): Guided DFS is the only supported traversal. Historical Strict-versus-Guided measurements below remain evidence about the earlier implementation and are not current selectable modes.
+
 The owner requested a focused performance and partial-result correction after release. This follow-up does not add implementation task IDs or change the 30-task count.
 
 - **Measured bottleneck:** strict serial request pacing made one-title-at-a-time identity resolution expensive: a controlled 50-sibling traversal spent about 100,000 ms waiting for pacing and used 101 API requests. Search profiling now reports identity-resolution time, parsing time, scheduler wait, network time, identity-cache hits and extracted-link-cache hits. Resolution time includes API waiting and network time; these fields overlap and should not be summed.
@@ -260,7 +262,7 @@ The owner requested a focused performance and partial-result correction after re
 - **Partial evidence and truthful endings:** entered nodes, extracted option counts and actual branch-return events now populate paged partial tree data before finalization. Cancelled, timed-out and incomplete runs retain that data and the exact terminal reason. Timeout cleanup clears the unfinished stack without generating synthetic parent returns; current depth becomes null, maximum depth stays recorded and the backtrack counter changes only for real branch-return events.
 - **Small live samples:** a repeat `Earth` → `Planet Earth (disambiguation)` search found the same one-click route in 3 requests, with 2 visits, 1 identity-cache hit and 3,577 ms elapsed (940 ms resolution, 301 ms parsing, 587 ms scheduler wait and 2,661 ms network time). The prior same-route smoke used 4 requests and took 4,249 ms; live response variability means these two observations are not a latency guarantee. A `Film` → `Marvel Comics` run at budget 1 used 3 requests, recorded 1 visit and 1 examined link, and ended with the exact reason `Destination not found within 1 article visits`; it made no route claim. No large live crawl was run, and the configured responsible limits were unchanged.
 - **Verification:** `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (16 files / 102 tests), `npm run test:e2e` (5 journeys), `npm run build` and `git diff --check` passed. Browser coverage confirms cancelled searches retain a partial tree; deterministic tests cover cached/batched resolution, unchanged option order, request timeout wording, exact request caps, and timeout cleanup without invented backtracks. The build retains the existing 532.35 kB minified JS chunk warning and Zod annotation notices.
-- **Fast Search proposal — not implemented:** add an explicitly selected, separate depth-bounded DFS mode with destination-aware candidate ranking. It would change traversal order by prioritizing links estimated to lead toward the destination, so its first returned route could differ from strict DFS. Its depth cap could also stop before a route that strict DFS would find deeper, and its route would not be described as the first route in original link order. Any implementation needs separate mode labelling, metrics, acceptance tests and explicit owner authorization; the strict DFS mode remains unchanged.
+- **Historical Fast Search proposal:** a separate depth-bounded DFS mode was proposed but not implemented. UI Module 4 later authorized the relevance-ranked Guided DFS described in §20, without a depth cutoff; the separate capped Fast Search proposal remains out of scope.
 
 ## Post-release Live Wikipedia-only provider follow-up — 2026-12-20 (outside T01–T30)
 
@@ -416,7 +418,7 @@ The project owner explicitly approved the algorithm-first approach, 30 implement
 
 This is the approved version 1.0 roadmap baseline. The approved choices do not change product scope. Initial status was 0/30 with planning readiness pending. The owner authorized T01–T08 and later extended authorization through T18, T19–T22, T23–T26, and T27–T30. G0 and G1–G7 are recorded as passed; all T01–T30 are verified complete. Exact dependency versions, extraction selectors and compliant operational settings were verified and recorded in MEMORY.md. The release is local-only; public deployment was not authorized.
 
-## 15. Post-release Module 4 — Guided DFS (complete, 2026-12-22)
+## 15. Post-release Module 4 — Guided DFS (complete, 2026-12-22; historical implementation stage)
 
 Owner authorization: implement Guided DFS while preserving strict mode, the retrieval hierarchy, request safeguards, source provenance and frontend layout. Module 3.1 was already committed and pushed as `fb80b0c` on `performance-optimization`. After Module 4 approval, Module 4 was committed and pushed as `2d9cbef` on this branch; neither was merged to `main`.
 
@@ -432,7 +434,7 @@ The complete measured results, outcomes, rates, memory and limitations are in PE
 
 Final verification at the Module 4 checkpoint passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 150 tests**), `npm run test:e2e` (**7 tests**), `npm run build` and `git diff --check`. The first sandboxed unit run failed only because localhost binding returned `EPERM`; with local fixture-server socket access it passed. Production build emitted the existing third-party Zod annotation notices and a Vite chunk-size warning (536.49 kB minified). The branch was then at `fb80b0c` with Module 4 changes uncommitted. The owner subsequently requested Module 4 be committed and pushed as `2d9cbef`; it was not merged to `main`.
 
-## 16. Post-release Module 5 — final integration and production readiness (complete, 2026-12-22)
+## 16. Post-release Module 5 — final integration and production readiness (complete, 2026-12-22; historical dual-mode verification)
 
 Owner authorization: validate the completed Strict and Guided DFS implementation, source-aware retrieval and local production start. The work remained on `performance-optimization`; Module 4 was verified at `2d9cbef` on origin. No merge or deployment was performed, and no dataset was downloaded.
 
@@ -484,7 +486,7 @@ Changed files: `frontend/src/main.tsx`, `frontend/src/style.css`, `tests/e2e/smo
 
 Limitation: only the first 100 recorded articles render in the tree. Deep-run nodes and ordered history remain available through existing paged APIs but have no visible tree-window navigation after Module 1 removed the list. Module 3 inspector work is recorded below. No commit or push was made.
 
-## 19. Post-release UI Module 3 — Full-Screen Article Inspector (complete)
+## 19. Post-release UI Module 3 — Full-Screen Article Inspector (complete; historical state before UI Module 4)
 
 Owner authorization: continue on `ui-ux-improvements`, preserve UI Modules 1–2, add a full-screen article inspector using existing node/options records, and stop before UI Module 4. Do not commit or push. No backend, DFS, provider, caching, SQLite, API contract or shared type changes.
 
@@ -501,3 +503,20 @@ Owner authorization: continue on `ui-ux-improvements`, preserve UI Modules 1–2
 Changed files in this milestone: `frontend/src/main.tsx`, `frontend/src/style.css`, `tests/e2e/server.ts`, `tests/e2e/smoke.spec.ts`, `package.json`, `playwright.config.ts`, `README.md`, `AGENTS.md`, and `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/RULES.md`, `docs/TASKS.md`, `docs/MEMORY.md`, and `docs/PERFORMANCE.md`. No backend or shared-contract file changed.
 
 Known limitations: the inspector can be opened only for nodes in the existing first 100 visible canvas records. Parent/child navigation in the dialog uses nodes in that same loaded tree page. Searching or status-filtering can load all stored option pages for the selected article into client memory; the endpoint and run store remain bounded. Article URLs intentionally open Wikipedia only when the user activates the explicit link. No commit or push was made.
+
+## 20. Post-release UI Module 4 — Guided DFS exclusivity and traversal enhancements (complete)
+
+Owner authorization: continue on `ui-ux-improvements`, remove Strict DFS as a supported mode and selector, retain the working Guided depth-first algorithm, improve truthful traversal/path visualization, preserve Modules 1–3 and stop before UI Module 5. No commit, push or merge is authorized in this milestone.
+
+- [x] Audit current traversal implementation and mode references. The existing relevance scorer and stack-based DFS engine were reused; the algorithm now always ranks candidates through the existing deterministic guided ranker.
+- [x] Remove `traversalMode` from public input/job contracts and internal job plumbing. Strict object validation rejects obsolete explicit `strict` and `guided` values; omission means the only algorithm, Guided DFS. Keep negative contract/API tests to prove rejection.
+- [x] Remove the frontend mode selector/state and replace mode-dependent copy with a permanent explanation that Guided DFS prioritizes relevant links but does not guarantee a shortest path. Preserve inspector score/rationale evidence.
+- [x] Preserve original hyperlink records/order indexes while using a separate deterministic candidate order. Tests cover exact destination ranking, ties, cycles, backtracking, cancellation, budgets, and exact observed path reconstruction.
+- [x] Derive successful-path node/edge emphasis only from recorded reconstructed navigation steps. Keep unsuccessful branches visible, distinguish destination and active traversal states, retain real entry/backtracking cues, and preserve reduced-motion behavior.
+- [x] Respect the 100-node canvas cap. Fetch only the bounded additional path page needed for a 99-step visible window; report route articles beyond it and do not imply hidden articles/edges are drawn. Fix path pagination to consume the actual `{ summary, steps: Page }` response shape.
+- [x] Add local fixture E2E coverage for Guided-only UI, actual path highlighting, hidden path count at the display cap, and inspector compatibility. Fixture servers use the isolated configured Playwright ports; no live Wikipedia search is used.
+- [x] Run `npm run format:check`, Prettier over the modified Markdown, `npm run lint`, `npm run typecheck`, `npm test` (**21 files / 153 tests**), `npm run test:e2e` (**12 Playwright tests**), `npm run build`, and `git diff --check`; all passed. Build output was **545.43 kB minified / 169.71 kB gzip**, with the existing >500 kB Vite warning and two upstream Zod annotation notices.
+
+### UI Module 4 boundaries and remaining limitations
+
+Guided DFS is a genuine stack-based depth-first traversal using relevance priority and original position for deterministic ties. It still explores low-ranked candidates when higher-ranked branches are exhausted, performs canonical identity checks before accepting a destination, and returns only a route proven by observed link records. It does not guarantee the shortest route. Successful-path highlighting is limited to actual path steps whose nodes/edges are in the first 100 displayed articles; the interface reports the number of hidden route articles, while undisplayed tree branches remain available through existing paged APIs. Large-scale tree rendering remains deferred to UI Module 5. The existing node cap, providers, caching, request limits, databases and extraction behavior were preserved.

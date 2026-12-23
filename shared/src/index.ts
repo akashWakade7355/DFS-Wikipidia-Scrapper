@@ -3,9 +3,6 @@ import { z } from 'zod';
 export const MIN_ARTICLE_BUDGET = 1;
 export const MAX_ARTICLE_BUDGET = 100_000;
 export const DEFAULT_ARTICLE_BUDGET = 1_000;
-export const TraversalModeSchema = z.enum(['strict', 'guided']);
-export type TraversalMode = z.infer<typeof TraversalModeSchema>;
-
 function isArticleUrlShape(value: string): boolean {
   try {
     const url = new URL(value);
@@ -110,14 +107,13 @@ export const SearchInputSchema = z
       .min(MIN_ARTICLE_BUDGET)
       .max(MAX_ARTICLE_BUDGET)
       .default(DEFAULT_ARTICLE_BUDGET),
-    traversalMode: TraversalModeSchema.default('strict'),
   })
   .strict();
 export type SearchInput = z.infer<typeof SearchInputSchema>;
 
 export const StartSearchRequestSchema = SearchInputSchema.extend({
   provider: z.literal('live').default('live'),
-});
+}).strict();
 export type StartSearchRequest = z.infer<typeof StartSearchRequestSchema>;
 
 export const OpaqueJobIdSchema = z.uuid();
@@ -326,7 +322,6 @@ export const SearchJobSchema = z.object({
   source: ArticleIdentitySchema.nullable(),
   target: ArticleIdentitySchema.nullable(),
   requestedArticleBudget: z.number().int().min(1).max(MAX_ARTICLE_BUDGET),
-  traversalMode: TraversalModeSchema.default('strict'),
   operationalLimits: OperationalLimitsSchema,
   providerKind: ProviderKindSchema,
   settingsStatus: z.enum([

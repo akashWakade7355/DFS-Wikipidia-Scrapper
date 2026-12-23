@@ -4,8 +4,8 @@
 |---|---|
 | Project | WikiPath — Wikipedia Graph Explorer |
 | Document | PRD.md |
-| Version | 1.8 |
-| Status | Performance Modules 1–5 and UI Modules 1–3 complete; awaiting UI Module 4 approval; local-only readiness |
+| Version | 1.9 |
+| Status | Performance Modules 1–5 and UI Modules 1–4 complete; local-only readiness |
 | Project owner | The student building WikiPath |
 | Primary algorithm | Depth-First Search (DFS) |
 | Initial test | Film → Marvel Comics |
@@ -14,7 +14,7 @@
 
 ## 1. Product overview
 
-WikiPath is an educational web application that treats Wikipedia as a directed graph. Every eligible article is a vertex, and every eligible hyperlink from one article to another is a directed edge. Instead of manually clicking through Wikipedia, a student supplies **both a source article and a destination article**. WikiPath extracts hyperlinks and applies either Strict DFS or Guided DFS to discover a route. Both modes are stack-based depth-first traversal and provide the same two primary result views: the DFS exploration tree and the exact navigation hierarchy.
+WikiPath is an educational web application that treats Wikipedia as a directed graph. Every eligible article is a vertex, and every eligible hyperlink from one article to another is a directed edge. Instead of manually clicking through Wikipedia, a student supplies **both a source article and a destination article**. WikiPath extracts hyperlinks and applies deterministic Guided DFS to discover a route. Guided DFS uses a stack, visited identities and backtracking, and provides the two primary result views: the DFS exploration tree and exact navigation hierarchy.
 
 Runtime retrieval uses the configured source-aware provider pipeline, with protected Live English Wikipedia fallback. Kiwix is available when its local dataset is configured, and its observations remain separate from Live data. The UI has no source/provider selector and fixture providers remain internal to deterministic automated tests.
 
@@ -24,7 +24,7 @@ The product is inspired by Satya sir's classroom assignment:
 - Given a starting and ending article, find a linked route within a maximum budget of 10^5 (100,000) unique articles.
 - Automate article retrieval and link extraction; do not require a person to perform the clicks manually.
 
-Strict DFS is the default and preserves original hyperlink order exactly. Guided DFS may rank observed eligible candidates by local relevance evidence, but still explores one branch at a time with a stack, visited identities and backtracking. It must not invent routes, silently substitute BFS or another search algorithm, omit low-scoring candidates, or present a fixed demonstration as a live result. Neither mode guarantees a shortest path.
+Guided DFS is the only supported traversal algorithm. It ranks observed eligible candidates by local relevance evidence, preserves the original link records and uses original hyperlink order to break score ties. It explores one branch at a time, retains low-scoring candidates for later exploration, and must not invent routes or silently substitute BFS or another search algorithm. It does not guarantee a shortest path.
 
 ## 2. Problem, audience and goals
 
@@ -54,7 +54,7 @@ Each story describes a user need already within the approved P0 scope. The linke
 | US-04 | As a student, I want to inspect a branching DFS exploration tree after the run, with each article's observed link options and their exploration status, so that I can understand how one webpage can lead to multiple others. | FR-03, FR-06, FR-12 |
 | US-05 | As a student studying backtracking, I want to see which branch was exhausted and the actual ordered return events, so that I can understand when and why DFS returns to a previous page. | FR-05, FR-09, FR-12 |
 | US-06 | As a user seeking a destination article, I want the exact ordered hyperlink hierarchy from source to the destination, with the link label and URL for every transition, so that I can manually reproduce the found route on Wikipedia. | FR-07, FR-08 |
-| US-07 | As a user whose source and destination may have several routes, I want the selected DFS mode to return the first route it discovers and explicitly distinguish it from a shortest path, so that I do not mistake one valid route for the optimal or only route. | FR-05, FR-07, FR-08, FR-11 |
+| US-07 | As a user whose source and destination may have several routes, I want Guided DFS to return the first route it discovers under its deterministic relevance ranking and distinguish it from a shortest path, so that I do not mistake one valid route for the optimal or only route. | FR-05, FR-07, FR-08, FR-11 |
 | US-08 | As a student, I want the click count on the found path to be displayed separately from the number of articles explored and backtracks, so that I can understand the difference between the discovered route length and search effort. | FR-08, FR-09, FR-11 |
 | US-09 | As a user, I want to configure a safe search budget, cancel long searches, and inspect partial results with a truthful final status, so that I retain control and do not confuse an interrupted or limited search with an impossible destination. | FR-07, FR-09, FR-10, FR-11, FR-12 |
 | US-10 | As a DSA instructor, I want the live traversal and post-search tree to accurately reflect observed edges, DFS order and backtracking, so that I can use the application to demonstrate DFS correctness rather than a fabricated animation. | FR-03, FR-05, FR-06, FR-08, FR-09, FR-12 |
@@ -124,11 +124,11 @@ The exact found hierarchy is a valid DFS-discovered route, not a guarantee of th
 
 #### Multiple possible source-to-destination routes
 
-The MVP returns **one route only: the first valid route discovered by strict DFS** under the recorded outgoing-link order. DFS stops immediately when it first enters the canonical destination article, even if other paths exist or a shorter alternative might be available. The path is reconstructed from the actual DFS parent chain and its recorded hyperlink provenance. It must not be replaced by a direct or shorter route merely because that route is visible elsewhere among the extracted links.
+The MVP returns **one route only: the first valid route discovered by Guided DFS** under the deterministic relevance ranking and original-position tie-break. DFS stops immediately when it first enters the canonical destination article, even if other paths exist or a shorter alternative might be available. The path is reconstructed from the actual DFS parent chain and the recorded hyperlink provenance. It must not be replaced by an unobserved, inferred or later route.
 
 For example, consider a synthetic graph where Source has links to B (first) and C (second), B links to D, D links to E, E links to Destination, and C also links to Destination. DFS enters Source → B → D → E → Destination and returns four clicks, even though Source → C → Destination requires only two clicks. The C option remains marked as unvisited if it was not explored. This example is illustrative, not a verified Wikipedia route.
 
-The exploration tree retains the observed branches and options, but unvisited alternatives are not proven routes to the target. The MVP must not exhaustively enumerate paths, continue searching after finding the destination, use a heuristic to favor the destination or claim that no alternative route exists. Finding a shortest path with BFS or enumerating alternative routes is a separate, possible post-MVP feature requiring owner approval. If the available graph and extracted link order remain unchanged, the result of strict DFS should be reproducible.
+The exploration tree retains the observed branches and options, but unvisited alternatives are not proven routes to the target. The MVP must not exhaustively enumerate paths or continue searching after finding the destination. Guided relevance is only a deterministic ordering heuristic; it is not a shortest-path algorithm or proof that an article is closer to the destination. Finding shortest paths with BFS is a separate, possible post-MVP feature requiring owner approval. If graph observations and scores remain unchanged, the Guided DFS result is reproducible.
 
 ### 4.4 Post-MVP exploration concept (out of scope)
 
@@ -142,9 +142,9 @@ If separately approved later, a source-only 1,000-article exploration mode may r
 | FR-02 | P0 | Resolve normalizations and redirects to canonical article identities so equivalent URLs do not inflate the visited count. Ignore URL fragments when identifying articles. |
 | FR-03 | P0 | Retrieve real article data and extract eligible internal article hyperlinks in their order of appearance within rendered article content. Record original hyperlink text/label, href, resolved destination identity when available, and section/occurrence context when available; preserve the first eligible occurrence when duplicates are removed. Retain extracted option counts and extraction completeness for each inspected article. |
 | FR-04 | P0 | Exclude external links, citation anchors, edit/login/history links, red links to missing pages, non-article namespaces (e.g., File, Category, Special, Talk), global navigation and same-article links. Approved content scope: eligible English Wikipedia article-to-article links in the rendered article content, including eligible links in content tables; exclude navigation templates, reference lists and site chrome. |
-| FR-05 | P0 | Apply strict DFS: enter an article, consider its outgoing links in their extracted order, descend through the first eligible unvisited neighbor, then backtrack when no eligible unvisited neighbors remain. Do not prioritize target-related links or use BFS/heuristics in this mode. |
+| FR-05 | P0 | Apply deterministic Guided DFS: score all recorded eligible outgoing links from locally available destination/title/label/context evidence, visit the highest-ranked eligible unvisited neighbor, and backtrack when no eligible unvisited neighbors remain. Break score ties by original hyperlink order. Do not use BFS, discard low-scoring candidates, or treat a score as proof of a route. |
 | FR-06 | P0 | Track unique canonical articles, prevent cycles, preserve parent/path information, and avoid revisiting articles in the same search. |
-| FR-07 | P0 | Stop immediately on the first visit to the canonical destination, including at the final allowed visit; return only the first actual DFS-discovered route under the ordered-link traversal and do not continue to look for alternatives. Otherwise enforce the configured unique-article limit. If start and target are the same valid article, return a zero-click path. |
+| FR-07 | P0 | Stop immediately on the first visit to the canonical destination, including at the final allowed visit; return only the first actual DFS-discovered route under Guided DFS ranking and do not continue to look for alternatives. Otherwise enforce the configured unique-article limit. If start and target are the same valid article, return a zero-click path. |
 | FR-08 | P0 | Reconstruct and display a separate linear Exact Navigation Path with each actual recorded hyperlink label and href, source/next article titles and clickable URLs, link context when available, and redirect relationship if applicable. Every adjacent pair must be supported by an eligible hyperlink observed during the run. Omit abandoned branches and backtracking; never fabricate an exact route when the target was not found. |
 | FR-09 | P0 | Show live progress: current article, unique articles visited, limit, current depth, elapsed time and backtracking count. Show skipped/failed articles and data-source waiting state where applicable. |
 | FR-10 | P0 | Provide Start, Cancel/Stop and Search Again controls; prevent accidental duplicate jobs. Cancelled runs retain partial statistics and are never labelled unsuccessful reachability proofs. |
@@ -199,13 +199,13 @@ The interface should be beginner-friendly and focus on understanding the algorit
 - Show a prominent outcome, path clicks and visited count separately, clickable article URLs, and a short explanation of what DFS did.
 - Distinguish root, current, visited, backtracked and target states with labels or shapes as well as color.
 - Support readable desktop and mobile layouts, keyboard navigation, accessible contrast and responsive handling of long article titles.
-- Runtime searches use Live Wikipedia only, with cached retrieval identified where applicable. Fixture data is internal to automated tests and must never be presented as a live result.
+- Runtime retrieval follows the source-aware memory → SQLite → configured Kiwix → protected Live Wikipedia fallback pipeline. Fixture data is internal to automated tests and must never be presented as a runtime source.
 
 Specific colors, typography, layouts and motion behavior will be established in DESIGN.md.
 
 ## 9. Non-functional requirements and constraints
 
-- **Correctness:** Every reported path is generated by the selected algorithm from observed graph edges. Strict DFS order is reproducible on an unchanged input graph.
+- **Correctness:** Every reported path is generated by Guided DFS from observed graph edges. Candidate scores and original link positions produce a reproducible exploration order for unchanged article observations.
 - **Responsiveness:** The UI remains usable during long-running searches; progress and cancellation are visible even while waiting for data. No guaranteed completion time for a live search.
 - **Scalability:** The search engine must support a configured ceiling of 100,000 distinct articles without relying on unbounded language recursion. Rendering must be bounded independently of traversal size.
 - **Responsible data access:** Respect Wikimedia's current automated-access policies, robots rules, applicable attribution/license terms, and request limits. Cache and deduplicate retrievals; honor rate-limit and retry signals. The article budget is not authorization to send the same number of HTTP requests in rapid succession. Use a safe small live-test budget and a compliant source strategy for larger evaluation. Never evade throttling.
@@ -225,7 +225,7 @@ The P0 milestone is accepted only if all P0 requirements are satisfied and the f
 | Start equals target | Valid zero-click result; one unique article visited; exploration tree has only the root (source/target); linear hierarchy has no click transitions. |
 | Direct hyperlink in a controlled fixture | Valid one-click path if that link is reached under DFS order. |
 | Multiple routes to destination | Fixture: Source lists B then C; B → D → E → Destination, and C → Destination. Return the first DFS route Source → B → D → E → Destination (4 clicks), not the shorter 2-click alternative, and stop immediately; C remains unvisited. |
-| Direct target link later in link order | Fixture: Source lists B then Destination; B links to Destination. Return Source → B → Destination (2 clicks) under strict DFS, not a premature 1-click shortcut. |
+| Exact destination link ranks first | Fixture: Source lists an unrelated B link before a direct Destination link. The verified destination candidate receives the highest score and is explored first. The path contains the actual Source → Destination hyperlink (1 click), with both options retained in original order and separate guided ranks. |
 | Branch requires backtracking | First branch explored in order; ordered return events recorded; subsequent branch explored; post-run tree displays both explored branches and identifies backtracking, while the separate linear hierarchy contains only the discovered source-to-target route. |
 | Outgoing link options | A fixture with five eligible outgoing options, two visited children, and other unvisited/skipped options displays five observed options rather than two; every recorded option is inspectable, correctly labelled, and retains its extracted order. |
 | Uninspected or incomplete article | A page not fetched or with incomplete extraction does not display a fabricated zero or full count; show unknown or partial as applicable. |
@@ -257,7 +257,7 @@ Optional P1 features require their own approval and acceptance criteria before i
 Historical version 1.0 decisions (the release-order decision is superseded by the v1.1 MVP clarification below):
 1. **Language:** English Wikipedia only.
 2. **Development priority:** Path Finder first, followed by the 1,000-article Exploration Mode. BFS remains a later optional enhancement.
-3. **Hyperlink scope:** Valid article-to-article internal hyperlinks within the article content, excluding site navigation and non-article links; preserve the first eligible link order for strict DFS.
+3. **Hyperlink scope:** Valid article-to-article internal hyperlinks within the article content, excluding site navigation and non-article links; preserve the first eligible link order for deterministic score ties.
 4. **First version complexity:** Functional DFS with live progress and graph visualization, not a text-only application. P0 implements bounded live visualization; richer interactive controls are P1.
 
 Unchanged baseline requirements from the draft: the 100,000-article maximum budget (initial default 1,000), no login or paid APIs for P0/P1, responsible Wikimedia access, truthful result statuses and separate path-length versus visited-article metrics. The full live-crawl limit is not a guarantee or permission to overwhelm Wikipedia.
@@ -268,27 +268,27 @@ Version 1.1 — owner clarification superseding any conflicting v1.0 scope:
 3. The second primary result is the exact linear navigation hierarchy of links the user must click to reach the destination from source, as in the owner's first sketch. It excludes backtracking and other branches and includes the observed link label/href for each transition.
 4. Specific frontend layout and interaction design remain open for DESIGN.md. The existing live progress requirement remains a supporting MVP capability, not a replacement for the two required post-search views.
 
-Version 1.2 — documentation clarification:
+Version 1.2 — historical documentation clarification, superseded by the UI Module 4 amendment below:
 1. Added MVP user stories linked to the existing functional requirements. They clarify the approved scope without adding new features.
-2. Explicitly defined multiple-route behavior: return the first valid route found by strict DFS, stop on the first target visit, and preserve the observed exploration tree. Added deterministic tests for a shorter alternative route and a later direct destination link. BFS and all-path enumeration are not MVP features.
+2. At that revision, multiple-route behavior used strict DFS and original-link order. UI Module 4 later replaced this with the single supported Guided DFS ranking; BFS and all-path enumeration remain out of scope.
 
 This document is the approved product requirements baseline. Architecture and design decisions must satisfy it. Any proposed scope or requirement change must be approved by the project owner and reflected in the affected project documents before implementation.
 
-## 13. Owner-approved amendment — Module 4 Guided DFS
+## 13. Owner-approved performance Module 4 — Guided DFS scoring (historical design, runtime exclusivity updated in §18)
 
-The owner approved Guided DFS as a second traversal mode. Strict DFS remains the default. Both modes use the same provider hierarchy, article observations, API limits, article budget, cancellation flow, result contracts and provenance rules.
+Guided DFS is the sole supported algorithm. It uses the existing provider hierarchy, article observations, API limits, article budget, cancellation flow, result records and provenance rules. The earlier optional-mode selector was removed by UI Module 4.
 
 - Guided DFS scores candidates from available destination title, candidate title, observed link label and local context. Exact canonical destination identity is highest priority. An exact normalized title or label can rank next while canonical identity is verified through the normal provider path; it cannot by itself prove the target was reached.
 - A candidate's score changes only its position in the exploration order. The original link list, DOM order, `orderIndex`, href, label, context and source/snapshot evidence remain unchanged. A separate guided rank records the order in which candidates were considered.
 - Guided traversal remains iterative DFS: the top-ranked eligible candidate descends first, alternatives remain recorded and available, cycle detection and backtracking remain active, and every path transition comes from an observed hyperlink. The first actual route found under this order is returned.
 - Guided DFS does not guarantee the shortest path. Its relevance estimate is deterministic and lightweight, not a semantic model or proof that two topics are connected.
-- Acceptance evidence includes strict-order regression, exact-target priority, deterministic scoring/ties, cycles, backtracking, misdirection, unreachable target, exact path reconstruction, source provenance and both frontend modes.
+- Acceptance evidence includes exact-target priority, deterministic scoring/ties, cycles, backtracking, misdirection, unreachable target, exact path reconstruction and source provenance.
 
 Module 4 benchmark results and limits are in [PERFORMANCE.md](PERFORMANCE.md). No further dataset was downloaded, and the Module 4 branch is not merged to `main`.
 
 ## 14. Owner-approved amendment — Module 5 final integration
 
-The owner authorized final integration and production-readiness validation after Module 4. This work preserves the existing product and design: two required article inputs; Strict DFS as the default; Guided DFS as the optional ranked mode; the same provider, cache, request, cancellation, path-evidence and source-provenance contracts. No new traversal algorithm or dataset was introduced.
+The owner authorized final integration and production-readiness validation after performance Module 4. This work preserved the two required article inputs, the then-supported Strict and Guided modes, provider/cache/request/cancellation/path-evidence contracts and source provenance. UI Module 4 later removed Strict support; the historical benchmark data remains documented as a pre-removal comparison. No additional traversal algorithm or dataset was introduced.
 
 - Final real-world validation uses a bounded eight-pair sample and reports observed outcomes only. Guided found 5/8 hybrid sample routes and Strict found 0/8 under the same 100-article budget and eight-API-request cap. The local-only sample resolved both inputs for 1/8 pairs; its Guided run found that route and its Strict run reached the 100-article limit. These are snapshot-specific sample results, not general success guarantees.
 - The application is production-startable as a local loopback process, but public hosting and deployment remain out of scope and require separate owner approval. Kiwix, Live Wikipedia, SQLite cache and their source/snapshot evidence remain optional/configuration-dependent as defined by the architecture.
@@ -302,13 +302,13 @@ On 2026-12-22, the owner authorized a presentation-only restructuring of the exi
 - The permanent article inspector, expandable accessible article list, and visible traversal/backtracking history panel are removed from the current interface. Graph nodes and essential controls retain native keyboard interaction and accessible labels.
 - Recorded nodes, selected-node state, option retrieval, guided relevance evidence, ordered traversal events and backtracking evidence remain in application state and the existing API. The inspector rendering and option logic are retained but hidden until separately authorized Module 3 interface work; no backend endpoint or contract changes are part of this amendment.
 - The current canvas renders a bounded first window of up to 100 recorded articles. Removing the list also removes its visible paging affordance; a future module may restore bounded tree navigation under its own approved scope. The full recorded tree and history remain available through existing API routes.
-- At the time of this amendment, UI Module 2 and Module 3 were not authorized. The later UI Module 2 amendment below supersedes that staged state. Module 3 full-screen article inspection still requires owner approval.
+- At the time of this amendment, UI Modules 2 and 3 were not authorized. Later UI Module 2, Module 3 and Module 4 amendments supersede that staged state and are complete.
 
 ## 16. Owner-approved amendment — UI Module 2 tree and theme
 
 The owner authorized Module 2 on the `ui-ux-improvements` branch. Preserve the Module 1 full-width results workspace and use the previously finalized oval article nodes, dashed smooth Bézier edges, and hierarchical DFS tree. Do not introduce another graph design or restore the inspector, article list, or history panel.
 
-- Keep Strict/Guided mode, the exact path, search controls, statistics, follow-current behavior, node selection, responsive layout, and accessibility. Actual visit and return events drive smooth forward-entry and backtracking cues; source, destination, current, visited, failed, and backtracked states remain visibly and textually distinct.
+- Preserve the exact path, search controls, statistics, follow-current behavior, node selection, responsive layout, and accessibility. Actual visit and return events drive smooth forward-entry and backtracking cues; source, destination, current, visited, failed, and backtracked states remain visibly and textually distinct.
 - Dark mode is the explicit default. A labelled theme control switches between complete dark and light palettes and saves the selection in `localStorage`. The selected theme does not follow or change with the operating-system preference and does not reset an active search.
 - Preserve the existing 100-node canvas window and hierarchical layout. The full tree and ordered event evidence remain available through existing API pages; this amendment does not add a tree pager or alter backend records, DFS, providers, caches, database, contracts, or shared types.
 - The Module 2 work is frontend-only apart from test-port isolation. Its fixture tests, performance measurement, and limitations are recorded in TASKS.md, PERFORMANCE.md, and MEMORY.md. Module 3 is documented in the later UI Module 3 amendment.
@@ -320,3 +320,11 @@ The owner authorized a frontend-only full-screen inspector on `ui-ux-improvement
 The dialog shows only recorded article identity and traversal information: canonical title/URL, depth, state, parent, observed hyperlink count, visited-child count, extraction/provenance/snapshot information, and parent/child records represented by loaded nodes. Observed outgoing links come from the existing paged run-options API, remain in original extraction order, and support search, pagination, and visited/not-visited filtering. The actual recorded option status remains visible; Guided score and ranking reasons appear only when the run record includes them. Loading, empty, and API error states are explicit. Inspecting a run does not call Wikipedia, alter DFS, pause or restart the run, or change the 100-node tree window.
 
 The inspector follows both existing themes, supports compact screens, moves focus into the dialog, traps Tab navigation, and returns focus to the selected node. No backend endpoint, DFS algorithm, provider, cache, database, API contract or shared type changed. The existing oval nodes, dashed smooth Bézier edges, hierarchical tree, exact path, statistics and live animations remain.
+
+## 18. Owner-approved amendment — UI Module 4 Guided DFS exclusivity and visualization
+
+Guided DFS is now the sole supported traversal algorithm. The traversal-mode selector and runtime `TraversalMode` contract are removed. The start request and job response do not contain a traversal-mode field. The shared request schema rejects obsolete explicit `traversalMode: "strict"` requests (and other mode values) as invalid input; it does not silently substitute Guided DFS. Existing Guided relevance scoring, deterministic original-position tie-breaking, iterative stack traversal, visited identities, backtracking, budgets, cancellation, progress events and exact observed path reconstruction remain authoritative. Guided DFS is not BFS, an optimal-path algorithm or a shortest-path guarantee.
+
+The finalized oval nodes, dashed smooth Bézier edges, top-to-bottom hierarchy, full-width canvas and light/dark themes remain. Actual `node_entered` and `branch_returned` events drive forward-entry and return cues. Active, visited, backtracked, failed, destination-found and exact-path states stay distinct. The successful path highlight is derived from stored `NavigationPath` steps, option IDs and canonical endpoints; parent/child adjacency alone cannot create a path highlight. Non-path explored branches remain visible under the existing 100-node canvas cap. When path articles fall outside that window, the interface says how many are hidden and highlights only visible nodes and recorded path edges.
+
+The full-screen inspector remains available and continues to show recorded option order, priority scores and ranking reasons. Theme changes and inspection do not alter active run state. Automated coverage exercises Guided-only ranking, old request rejection, exact path evidence, visual event states, the display cap, both themes, cancellation and inspector operation during traversal. No provider, cache, database, dataset, API rate limit or external request behavior changed.

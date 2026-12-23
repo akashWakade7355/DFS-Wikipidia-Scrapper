@@ -1,6 +1,6 @@
 # WikiPath
 
-A local-first educational English Wikipedia graph explorer using Strict DFS or Guided DFS. Strict DFS is selected by default and preserves original link order; Guided DFS ranks observed candidate links using lightweight local relevance evidence while remaining a stack-based depth-first traversal. It does not guarantee the shortest path. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
+A local-first educational English Wikipedia graph explorer using Guided DFS as its only traversal algorithm. It ranks observed candidate links using lightweight local relevance evidence while remaining a stack-based depth-first traversal with cycle prevention and backtracking. It does not guarantee the shortest path. When configured, searches read the local Kiwix dataset first and use protected Live Wikipedia fallback for unavailable pages. The app displays real traversal progress, the DFS tree, exact path, and the source of each article and link observation. Deterministic fixture providers remain available to automated tests only.
 
 The results tree uses oval article nodes, dashed smooth Bézier edges and the observed hierarchical DFS order. Select a visible node to open its full-screen article inspector. It shows recorded article and link evidence, preserves the running search, and does not fetch Wikipedia pages for inspection. The inspector closes with its Close button or Escape and returns focus and the previous tree viewport. Dark theme is the default; use the header theme button to switch to light mode. Your choice is saved in browser local storage and is independent of the operating-system color preference. The tree displays at most 100 articles at a time; complete records remain available through the paged API.
 
@@ -20,7 +20,7 @@ test -f .env || cp .env.example .env
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to it. The form offers Strict DFS (default) and Guided DFS. Both URL fields start empty and require an explicit Start search action.
+Open **http://127.0.0.1:5173**. The API listens on `http://127.0.0.1:3001`; Vite proxies `/api` to it. Guided DFS is the only available traversal algorithm; both URL fields start empty and require an explicit Start search action.
 
 ### Environment configuration
 
@@ -69,7 +69,7 @@ Live requests remain disabled until the backend has a valid `WIKIPATH_WIKIMEDIA_
 
 The default article budget is 1,000 (allowed range 1–100,000). The separate in-memory run store retains at most 20 jobs, up to 8 MB per run and 32 MB total; collection pages are capped at 200 records. Completed runs expire after one hour and run history is cleared on restart. Article identities, redirects and complete ordered link observations may persist in the optional SQLite cache; they expire after 24 hours by default and are shown as cached historical data. A resource cap can stop a search as incomplete while preserving retained evidence. The 100,000-node budget is algorithm-tested with fixtures; it is not a promise that a full-size result fits in the interactive store or that large live crawls are appropriate.
 
-Guided DFS prioritizes candidates using the destination and observed title, label and local context. It records a score and exploration rank separately from each link's original position. Exact destination titles still require the normal canonical identity check. Guided search explores one branch at a time, keeps backtracking and does not promise the shortest path. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-owner-approved-module-4-traversal-design) for the scoring formula and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the measured sample and limits.
+Guided DFS prioritizes candidates using the destination and observed title, label and local context. It records a score and exploration rank separately from each link's original position. Exact destination titles still require the normal canonical identity check. Guided search explores one branch at a time, keeps backtracking and does not promise the shortest path. Requests containing the removed `traversalMode` field, including `strict`, are rejected as invalid input. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-guided-dfs-runtime-contract) for the scoring formula and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the historical comparison and current limits.
 
 ### Persistent article cache
 
@@ -92,10 +92,10 @@ On 2026-12-20, `npm audit` reported four moderate advisories in the Cheerio → 
 
 The production JavaScript bundle is 530.45 kB minified (165.86 kB gzip), above Vite's 500 kB warning threshold. The local MVP remains usable; no code-splitting or dependency change was made solely to silence the warning. Vite also reports two third-party Zod annotation notices and removes those comments from the bundle.
 
-## Final integration verification (2026-12-22)
+## Final performance-module integration verification (2026-12-22; historical)
 
 - `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (**20 files / 151 tests**), `npm run test:e2e` (**7 Playwright tests**), `npm run build`, and `git diff --check` passed.
-- The eight-pair cold-cache comparison used both traversal modes, Kiwix-only and hybrid retrieval, 100-article budgets and an eight-API-request cap. Guided found 5/8 hybrid sample routes and Strict 0/8; the local-only archive resolved both inputs for 1/8 pairs. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for per-pair outcomes, canonical IDs, request counts and independently verified path evidence. These are bounded results from one current Wikipedia observation and one computer-focused ZIM.
+- Historical Module 5 compared both traversal modes using Kiwix-only and hybrid retrieval, 100-article budgets and an eight-API-request cap. The current application runs Guided DFS only. In that historical sample, Guided found 5/8 hybrid sample routes and Strict 0/8; the local-only archive resolved both inputs for 1/8 pairs. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for per-pair outcomes, canonical IDs, request counts and independently verified path evidence. These are bounded results from one current Wikipedia observation and one computer-focused ZIM.
 - The documented built-app command (`npm start`) was smoke-tested on loopback with both providers disabled; `/api/health` returned `ok` and the homepage returned HTTP 200. Live retrieval was not part of this production-start smoke test.
 - The bundle remains 536.49 kB minified (167.37 kB gzip). No chunking was applied because it would not reduce total JavaScript and no measured benefit justified added complexity. Two upstream Zod annotation notices remain. The app is ready for local use; public deployment is not verified or approved.
 - Module 4 is `2d9cbef`; Module 5 final integration is `fa944c3`. The verified feature branch was fast-forwarded into `main`, and both branches are preserved on origin. No public deployment was made.

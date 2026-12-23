@@ -53,18 +53,15 @@ describe('SearchManager', () => {
     }
   });
 
-  it('records the explicitly selected Guided DFS mode on the job', async () => {
+  it('uses Guided DFS ranking for every run without exposing a mode field', async () => {
     const manager = createFixtureSearchManager();
-    const handle = manager.start(
-      { ...input, traversalMode: 'guided' },
-      'guided-session',
-    );
+    const handle = manager.start(input, 'guided-session');
     const result = await handle.completion;
 
-    expect(handle.job.traversalMode).toBe('guided');
+    expect(handle.job).not.toHaveProperty('traversalMode');
     expect(
-      manager.getJob(handle.job.jobId, 'guided-session').traversalMode,
-    ).toBe('guided');
+      manager.getJob(handle.job.jobId, 'guided-session'),
+    ).not.toHaveProperty('traversalMode');
     expect(result.status).toBe('found');
     expect(result.optionsByNode['1']?.every((option) => option.relevance)).toBe(
       true,

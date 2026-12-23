@@ -59,11 +59,9 @@ const MODULE5_PAIRS = [
 
 type SourceMode = 'kiwix-only' | 'hybrid';
 type CacheStage = 'cold' | 'sqlite-warm' | 'memory-warm';
-type TraversalMode = 'strict' | 'guided';
 
 interface Scenario {
   sourceMode: SourceMode;
-  traversalMode: TraversalMode;
   pairId: (typeof PAIRS)[number]['id'];
   budget: number;
   stage: CacheStage;
@@ -203,7 +201,6 @@ async function runOne(
         sourceUrl: titleUrl(pair.source),
         targetUrl: titleUrl(pair.target),
         maxArticles: scenario.budget,
-        traversalMode: scenario.traversalMode,
       }),
       {
         maxDurationMs: 180_000,
@@ -278,7 +275,6 @@ function makeRow(
     : null;
   return {
     sourceMode: scenario.sourceMode,
-    traversalMode: scenario.traversalMode,
     pair: pair.id,
     source: pair.source,
     target: pair.target,
@@ -416,7 +412,7 @@ function runIsolated(scenario: Scenario) {
   );
   if (child.status !== 0) {
     throw new Error(
-      `Isolated ${scenario.traversalMode}/${scenario.sourceMode}/${scenario.pairId}/${scenario.budget}/${scenario.stage} worker failed: ${child.stderr || child.stdout}`,
+      `Isolated guided/${scenario.sourceMode}/${scenario.pairId}/${scenario.budget}/${scenario.stage} worker failed: ${child.stderr || child.stdout}`,
     );
   }
   return JSON.parse(child.stdout.trim()) as Record<string, unknown>;
@@ -491,23 +487,6 @@ async function main() {
     process.env['WIKIPATH_MODULE5_CACHE_STAGES'] ??
       process.env['WIKIPATH_MODULE4_CACHE_STAGES'],
   ) as CacheStage[];
-  const requestedTraversalModes = commaSeparated(
-    process.env['WIKIPATH_MODULE5_TRAVERSAL_MODES'],
-  ) as TraversalMode[];
-  const supportedTraversalModes: TraversalMode[] = ['strict', 'guided'];
-  const traversalModes = requestedTraversalModes.length
-    ? requestedTraversalModes.filter((mode) =>
-        supportedTraversalModes.includes(mode),
-      )
-    : supportedTraversalModes;
-  if (
-    traversalModes.length !== requestedTraversalModes.length &&
-    requestedTraversalModes.length > 0
-  ) {
-    throw new Error(
-      'WIKIPATH_MODULE5_TRAVERSAL_MODES accepts strict and guided',
-    );
-  }
   const root = mkdtempSync(join(tmpdir(), 'wikipath-module4-benchmark-'));
   const rows: Record<string, unknown>[] = [];
   let priorHybridScenario = false;
@@ -516,41 +495,38 @@ async function main() {
     for (const sourceMode of sources) {
       for (const pair of pairs) {
         for (const budget of budgets) {
-          for (const traversalMode of traversalModes) {
-            const defaultStages: CacheStage[] = [
-              'cold',
-              'sqlite-warm',
-              'memory-warm',
-            ];
-            const stages = requestedStages.length
-              ? requestedStages.filter((stage) => defaultStages.includes(stage))
-              : defaultStages;
-            for (const stage of stages) {
-              const databasePath = join(
-                root,
-                `${sourceMode}-${traversalMode}-${pair.id}-${budget}.sqlite`,
+          const defaultStages: CacheStage[] = [
+            'cold',
+            'sqlite-warm',
+            'memory-warm',
+          ];
+          const stages = requestedStages.length
+            ? requestedStages.filter((stage) => defaultStages.includes(stage))
+            : defaultStages;
+          for (const stage of stages) {
+            const databasePath = join(
+              root,
+              `${sourceMode}-${pair.id}-${budget}.sqlite`,
+            );
+            const scenario: Scenario = {
+              sourceMode,
+              pairId: pair.id,
+              budget,
+              stage,
+              databasePath,
+              apiRequestCap,
+            };
+            if (sourceMode === 'hybrid' && priorHybridScenario) {
+              await wait(liveConfiguration.limits.minRequestIntervalMs);
+            }
+            const row = runIsolated(scenario);
+            rows.push(row);
+            priorHybridScenario = sourceMode === 'hybrid';
+            scenarioCount += 1;
+            if (scenarioCount % 10 === 0) {
+              process.stderr.write(
+                `Completed ${scenarioCount} isolated benchmark scenarios\n`,
               );
-              const scenario: Scenario = {
-                sourceMode,
-                traversalMode,
-                pairId: pair.id,
-                budget,
-                stage,
-                databasePath,
-                apiRequestCap,
-              };
-              if (sourceMode === 'hybrid' && priorHybridScenario) {
-                await wait(liveConfiguration.limits.minRequestIntervalMs);
-              }
-              const row = runIsolated(scenario);
-              rows.push(row);
-              priorHybridScenario = sourceMode === 'hybrid';
-              scenarioCount += 1;
-              if (scenarioCount % 10 === 0) {
-                process.stderr.write(
-                  `Completed ${scenarioCount} isolated benchmark scenarios\n`,
-                );
-              }
             }
           }
         }
@@ -560,8 +536,8 @@ async function main() {
       `${JSON.stringify(
         {
           benchmark: process.env['WIKIPATH_MODULE5_PAIRS']
-            ? 'Module 5 real-world Strict DFS versus Guided DFS'
-            : 'Module 4 Strict DFS versus Guided DFS',
+            ? 'Guided DFS real-world retrieval benchmark'
+            : 'Guided DFS source/cache benchmark',
           dataset: configuration.bookName,
           snapshotVersion: configuration.snapshotVersion,
           hybridIncluded: sources.includes('hybrid'),

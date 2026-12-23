@@ -50,7 +50,6 @@ function searchInput(
   sourceUrl: string,
   targetUrl: string,
   maxArticles = 1_000,
-  traversalMode: 'strict' | 'guided' = 'strict',
 ) {
   const articleUrl = (value: string) =>
     value.startsWith('https://')
@@ -60,12 +59,11 @@ function searchInput(
     sourceUrl: articleUrl(sourceUrl),
     targetUrl: articleUrl(targetUrl),
     maxArticles,
-    traversalMode,
   });
 }
 
-describe('iterative DFS traversal order', () => {
-  it('returns the longer first-discovered route before a shorter alternative', async () => {
+describe('iterative Guided DFS traversal', () => {
+  it('uses original hyperlink order to break equal relevance scores', async () => {
     const provider = new FixtureProvider([
       page('s', 'Source', [
         ['b', 'B'],
@@ -89,7 +87,7 @@ describe('iterative DFS traversal order', () => {
     expect(result.nodes.some((node) => node.nodeId === 'c')).toBe(false);
   });
 
-  it('does not jump to a later direct target link before descending', async () => {
+  it('prioritizes an exact destination link ahead of an earlier unrelated link', async () => {
     const provider = new FixtureProvider([
       page('s', 'Source', [
         ['b', 'B'],
@@ -105,9 +103,21 @@ describe('iterative DFS traversal order', () => {
     );
 
     expect(result.status).toBe('found');
-    expect(result.visitSequence).toEqual(['s', 'b', 't']);
-    expect(result.path?.pathClickCount).toBe(2);
-    expect(result.optionsByNode['s']?.[1]?.status).toBe('pending');
+    expect(result.visitSequence).toEqual(['s', 't']);
+    expect(result.path?.pathClickCount).toBe(1);
+    expect(
+      result.optionsByNode['s']?.map((option) => option.orderIndex),
+    ).toEqual([0, 1]);
+    expect(
+      result.optionsByNode['s']?.map((option) => option.relevance?.guidedOrder),
+    ).toEqual([2, 1]);
+    expect(
+      result.events.find((event) => event.kind === 'link_considered'),
+    ).toMatchObject({
+      nodeId: 's',
+      orderIndex: 1,
+      guidedOrder: 1,
+    });
   });
 
   it('visits the canonical target on the final allowed article', async () => {
@@ -147,11 +157,12 @@ describe('iterative DFS traversal order', () => {
 
   it('skips a directed cycle when it reaches an already visited canonical page', async () => {
     const provider = new FixtureProvider([
-      page('s', 'Source', [['a', 'A']]),
-      page('a', 'A', [
-        ['s', 'Source'],
-        ['t', 'Target'],
+      page('s', 'Source', [
+        ['a', 'A'],
+        ['b', 'B'],
       ]),
+      page('a', 'A', [['s', 'Source']]),
+      page('b', 'B', [['t', 'Target']]),
       page('t', 'Target'),
     ]);
 
@@ -161,12 +172,12 @@ describe('iterative DFS traversal order', () => {
     );
 
     expect(result.status).toBe('found');
-    expect(result.visitSequence).toEqual(['s', 'a', 't']);
+    expect(result.visitSequence).toEqual(['s', 'a', 'b', 't']);
     expect(result.optionsByNode['a']?.[0]?.status).toBe('already_visited');
   });
 });
 
-describe('guided iterative DFS mode', () => {
+describe('Guided DFS ranking and full exploration', () => {
   it('prioritizes a canonical destination candidate without changing original link order', async () => {
     const provider = new FixtureProvider([
       page('source', 'Source', [
@@ -179,7 +190,7 @@ describe('guided iterative DFS mode', () => {
 
     const result = await runDepthFirstSearch(
       provider,
-      searchInput('Source', 'Artificial intelligence', 10, 'guided'),
+      searchInput('Source', 'Artificial intelligence', 10),
     );
     const rootOptions = result.optionsByNode['source'] ?? [];
     const rootConsidered = result.events.filter(
@@ -227,7 +238,7 @@ describe('guided iterative DFS mode', () => {
 
     const result = await runDepthFirstSearch(
       provider,
-      searchInput('Source', 'Goal concept', 10, 'guided'),
+      searchInput('Source', 'Goal concept', 10),
     );
     const rootOptions = result.optionsByNode['source'] ?? [];
 
@@ -266,7 +277,7 @@ describe('guided iterative DFS mode', () => {
     expect(result.path?.providerKind).toBe('fixture');
   });
 
-  it('reports an unreachable destination after guided cycle-safe exploration', async () => {
+  it('reports an unreachable destination after cycle-safe guided exploration', async () => {
     const provider = new FixtureProvider([
       page('source', 'Source', [['loop', 'Loop']]),
       page('loop', 'Loop', [['source', 'Source']]),
@@ -274,7 +285,7 @@ describe('guided iterative DFS mode', () => {
     ]);
     const result = await runDepthFirstSearch(
       provider,
-      searchInput('Source', 'Missing target', 10, 'guided'),
+      searchInput('Source', 'Missing target', 10),
     );
 
     expect(result.status).toBe('search_exhausted');

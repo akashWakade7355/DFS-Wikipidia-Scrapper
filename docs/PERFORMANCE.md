@@ -1,7 +1,7 @@
 # WikiPath performance analysis and source-aware retrieval
 
 **Date:** 2026-12-22
-**Scope:** Owner-authorized Modules 1–4, including source-aware Kiwix retrieval optimization and Guided DFS. Strict DFS semantics, provider safeguards and the established frontend result layout remain intact; Guided mode adds a compact selector and local score evidence.
+**Scope:** Historical performance Modules 1–5 and current UI Modules 1–4. Guided DFS is now the only supported traversal algorithm. The Strict-versus-Guided measurements below are preserved as historical benchmark evidence from before Strict DFS was removed; they do not describe current selectable modes.
 
 ## Current performance profile
 
@@ -11,7 +11,7 @@ The search profile reports title resolution, parsing, scheduler wait, network ti
 
 A cold per-article lookup in this standalone comparison made two actual API requests: one identity/redirect query and one rendered-page parse. A complete DFS run can resolve source/target together and batch up to 50 pending titles, so the sample's two requests per page should not be extrapolated directly to every run. At the 1,000 ms scheduler spacing, network wait and remote response time dominate the first-read wall time. The three-page sample's live parse time averaged 209 ms; the local parse time averaged 194 ms, so local parsing was not the main source of the observed speed difference.
 
-The strict iterative DFS remains O(V + E) in its observed graph and is unchanged. Earlier deterministic acceptance measured a 100,000-node deep fixture at 2.26 seconds with a 448.7 MiB RSS increase; this does not include Wikipedia traffic. The UI loads a bounded 100-node React Flow window; an earlier synthetic 100,000-node layout test took 37 ms. Run storage and page reads are bounded, and SSE publishes recorded progress without sending the full graph on every event. This Module 1 comparison did not load-test SSE or the browser event stream.
+At this Module 1 performance checkpoint, the iterative Strict DFS was O(V + E) in its observed graph and unchanged. UI Module 4 later made the relevance-ranked Guided DFS the sole algorithm. Earlier deterministic acceptance measured a 100,000-node deep fixture at 2.26 seconds with a 448.7 MiB RSS increase; this does not include Wikipedia traffic. The UI loads a bounded 100-node React Flow window; an earlier synthetic 100,000-node layout test took 37 ms. Run storage and page reads are bounded, and SSE publishes recorded progress without sending the full graph on every event. This Module 1 comparison did not load-test SSE or the browser event stream.
 
 ## Kiwix environment
 
@@ -229,7 +229,7 @@ Dataset coverage is partial: the Kiwix-only pair runs found Ada Lovelace → Com
 
 Module 3.1 closeout (historical status, before Module 4 authorization): the lazy hybrid, duplicate normalized-key, in-flight request, negative TTL/source and snapshot invalidation, accurate HTTP error accounting, and exact DFS replay tests passed. At that earlier point Module 4 had not started.
 
-## Module 4 — Strict DFS versus Guided DFS (2026-12-22)
+## Performance Module 4 — Strict DFS versus Guided DFS (2026-12-22; historical comparison)
 
 ### Method and limits
 
@@ -369,3 +369,11 @@ The final Module 2 production build emitted a **536.12 kB minified / 167.42 kB g
 The Module 3 production build emitted a **545.41 kB minified / 169.60 kB gzip** JavaScript bundle, above Vite's 500 kB warning threshold. Two upstream Zod annotation notices also remain. No chunk-splitting change was made as part of the inspector work.
 
 Module 3's final fixture-backed Playwright suite passed **11/11** on API port 3103 and web port 5179. The E2E configuration disallows reuse of pre-existing servers; the build and tests made no Wikipedia requests.
+
+## Post-release UI Module 4 — Guided-only traversal and path visualization
+
+This UI milestone did not run another live performance matrix or change the relevance-scoring formula. It removes the obsolete mode field/selector and keeps the existing Guided DFS scorer and stack-based traversal. Regression evidence is deterministic fixture coverage; historical two-mode measurements above remain explicitly historical.
+
+The React Flow canvas remains capped at 100 nodes. Exact path emphasis now comes only from the recorded reconstructed path steps (source, actual option ID, and next article), rather than an inferred parent chain. When a path is longer than the visible tree window, the UI reports the hidden route-article count and does not draw or imply those hidden nodes/edges are visible. The application loads only the bounded path page needed to compare the visible window. The unsuccessful explored branches stay in the tree with their existing state styling. Existing dark/light themes, reduced-motion behavior and live event-driven active/backtracking cues remain in force.
+
+No dedicated large-tree rendering benchmark was run for this milestone. The prior 100,000-record fixture confirmed that tree layout itself takes only the first 100 records; UI Module 5 remains the planned point for large-scale rendering optimization. UI Module 4's local fixture checks passed: 21 unit/integration test files (153 tests) and 12 Playwright tests. The production build completed at **545.43 kB minified / 169.71 kB gzip**; the existing Vite 500 kB warning and two upstream Zod annotation notices remain. The tests used isolated local fixtures and no live Wikipedia search.

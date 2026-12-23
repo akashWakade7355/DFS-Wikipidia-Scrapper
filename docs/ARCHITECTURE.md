@@ -3,10 +3,10 @@
 | Field | Value |
 |---|---|
 | Document | ARCHITECTURE.md |
-| Version | 1.8 |
-| Status | Module 5 final integration and UI Modules 1–3 validated; local-only readiness |
-| Requirements baseline | PRD.md v1.8 |
-| Scope | P0 source-to-destination Strict DFS and Guided DFS |
+| Version | 1.9 |
+| Status | Performance Modules 1–5 and UI Modules 1–4 validated; local-only readiness |
+| Requirements baseline | PRD.md v1.9 |
+| Scope | P0 source-to-destination Guided DFS only |
 | Approach | Single TypeScript application with separated frontend, backend and shared contracts |
 
 > This document defines how to build the approved requirements. It is a planning document, not application code. DESIGN.md will define the specific screens, styling and visual interactions; RULES.md and TASKS.md will define implementation rules and sequencing.
@@ -14,7 +14,7 @@
 ## 1. Architectural goals and fixed constraints
 
 - Require both source and destination English Wikipedia article URLs. No source-only search, BFS, account system or paid API dependency in the MVP.
-- Implement deterministic depth-first traversal of eligible article links. Strict mode follows recorded document order exactly; owner-authorized Guided mode prioritizes locally scored candidates with original-order ties. Both return the first route reached and stop at the canonical destination.
+- Implement deterministic Guided depth-first traversal of eligible article links. Relevance scores rank local observations, original document order breaks ties, and the first canonical destination reached ends the search. Guided ranking does not guarantee the shortest path.
 - Preserve the DFS exploration tree, outgoing link options, ordered backtracking events and exact click hierarchy as distinct data products.
 - Run long searches outside the frontend rendering lifecycle; supply real-time metrics, cancellation and inspectable partial results.
 - Support a 100,000-unique-article configurable algorithm ceiling, while separately bounding live data-source access. A large controlled fixture is required; a 100,000-page live crawl is not assumed safe or feasible.
@@ -367,9 +367,9 @@ These are the reference documents consulted for the architecture; verify version
 - Vite project setup: https://vite.dev/guide/
 - Node.js global APIs: https://nodejs.org/api/globals.html
 
-## 14. Owner-approved Module 4 traversal design
+## 14. Guided DFS runtime contract
 
-The runtime contract accepts `traversalMode: "strict" | "guided"`; omission defaults to `strict`. Strict mode keeps the original cursor over observed hyperlink order and does not score or reorder candidates. Guided mode uses the same iterative DFS frames, canonical visited-page set, parent/incoming-option evidence, run budget and lifecycle controls. It stores a separate index order for each frame, sorted by descending deterministic relevance score and then ascending original `orderIndex`. It does not mutate the provider's link array.
+Guided DFS is the only traversal algorithm. `SearchInput` and `SearchJob` contain no traversal-mode field. The strict object request schema rejects any extra `traversalMode` field, including the obsolete value `"strict"`; it never silently substitutes the current algorithm. The existing iterative DFS frames, canonical visited-page set, parent/incoming-option evidence, run budget and lifecycle controls are unchanged. For each expanded article, the engine scores the stored options and keeps a separate candidate index order sorted by descending deterministic relevance score, then ascending original `orderIndex`. It does not mutate the provider's link array or reorder the original option records.
 
 The lightweight score uses already observed metadata:
 
@@ -380,6 +380,14 @@ The lightweight score uses already observed metadata:
 The result retains every extracted option with its original position and carries score components, canonical-match/exact-title evidence and guided rank. Considered events expose original order and guided order separately. Relevance data is evidence for prioritization only; unresolved titles are still subject to existing lazy resolution, failure, timeout, cancellation and API limits. No score establishes an edge or route. No external AI service or model is used. Token overlap and character bigrams are weak proxies for semantic relevance, are language-specific, can be misled by ambiguous titles and may rank a dead end first. Scores are not probabilities and are not calibrated relevance values across unrelated searches.
 
 Guided scoring does not change source/snapshot isolation. The score inputs and every chosen path edge refer to the exact source observation already selected by the existing memory → SQLite → Kiwix → protected Live pipeline. Cache hits cannot combine Kiwix and Live link lists. Path reconstruction still validates the canonical target against the observed candidate identity and uses the original hyperlink evidence.
+
+## 19. Owner-approved UI Module 4 — Guided DFS exclusivity and tree states
+
+The frontend has no traversal-mode selector and sends only source URL, destination URL, article budget and the existing compatibility provider value. Job responses no longer expose traversal mode. All option records may carry relevance evidence, and the full-screen inspector displays score/rank/reasons only where the backend recorded them.
+
+The React Flow exploration tree keeps its established oval-node, dashed smooth Bézier, top-down layout and 100-node window. Real `node_entered` events drive forward edge/node cues, and real `branch_returned` events drive the labelled parent-return cue. Reduced-motion styles remove motion without changing event order or delaying backend search. Destination-found and successful-path styling is distinct from explored non-path branches.
+
+Tree path node/edge styling is derived from actual paged `NavigationPath` step records: source ID, next ID and observed `optionId`. The frontend reads at most the first 99 stored path steps for the first 100-node canvas; every route step deeper than that cannot belong to a first-100 visit and remains in the paged exact path view. If recorded path articles are outside the visible canvas window, show the hidden count and state that only visible, recorded route items are highlighted. No edge is inferred from a path-node ancestor chain.
 
 ## 15. Owner-approved Module 5 operational validation
 
@@ -395,7 +403,7 @@ The exact pair outcomes, source coverage and observed path evidence are in [PERF
 
 ## 16. Owner-approved post-release Module 1 — interface restructuring
 
-On 2026-12-22, the owner authorized a front-end-only layout change. React Flow now occupies the full result width with a taller responsive viewport; exact path, statistics, selection state, source provenance, viewport controls and traversal-driven animation remain. The visible inspector, article list and activity/history panel were removed. The inspector rendering and option-loading logic remain hidden for later reuse; selecting a graph node continues to update the selected article and load its existing options. No DFS, provider, cache, shared schema or backend API changes were made. The backend tree, options and ordered-history endpoints remain authoritative for a future Module 3 full-screen inspector.
+At the UI Module 1 checkpoint on 2026-12-22, the owner authorized a front-end-only layout change. React Flow occupied the full result width with a taller responsive viewport; exact path, statistics, selection state, source provenance, viewport controls and traversal-driven animation remained. The visible inspector, article list and activity/history panel were removed. The inspector rendering and option-loading logic remained hidden for later reuse. No DFS, provider, cache, shared schema or backend API changes were made. UI Module 3 later implemented the full-screen inspector using the backend tree, options and ordered-history endpoints; UI Module 4 later removed Strict DFS and added evidence-based path highlighting.
 
 ## 17. Owner-approved post-release UI Module 2 — tree and theme
 

@@ -528,13 +528,11 @@ export async function runDepthFirstSearch(
               'Provider returned options outside source/order contract',
             );
           }
-          if (input.traversalMode === 'guided') {
-            const scoringStartedAt = performance.now();
-            const ranked = rankGuidedOptions(options, destinationArticle);
-            profile.relevanceScoringMs += performance.now() - scoringStartedAt;
-            options = ranked.options;
-            frame.candidateOrder = ranked.candidateOrder;
-          }
+          const scoringStartedAt = performance.now();
+          const ranked = rankGuidedOptions(options, destinationArticle);
+          profile.relevanceScoringMs += performance.now() - scoringStartedAt;
+          options = ranked.options;
+          frame.candidateOrder = ranked.candidateOrder;
           frame.options = options;
           frame.extractionState = observation.extractionState;
           optionsByNode.set(frame.article.pageId, options);

@@ -34,13 +34,13 @@ import {
   type PathUnavailable,
   type SearchJob,
   type TraversalEvent,
-  type TraversalMode,
 } from '@wikipath/shared';
 import {
   getTraversalVisualCue,
   type TraversalVisualCue,
 } from './traversal-visual-state';
 import { layoutTree } from './tree-layout';
+import { getTreePathHighlight, navigationEdgeKey } from './tree-path-highlight';
 import './style.css';
 
 const API = '/api';
@@ -231,7 +231,6 @@ function App() {
   const [sourceUrl, setSourceUrl] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [budget, setBudget] = useState(1000);
-  const [traversalMode, setTraversalMode] = useState<TraversalMode>('strict');
   const [liveEnabled, setLiveEnabled] = useState(false);
   const [kiwixEnabled, setKiwixEnabled] = useState(false);
   const [kiwixSnapshotVersion, setKiwixSnapshotVersion] = useState<
@@ -248,6 +247,9 @@ function App() {
   const [treeTotal, setTreeTotal] = useState(0);
   const [events, setEvents] = useState<TraversalEvent[]>([]);
   const [path, setPath] = useState<Omit<NavigationPath, 'steps'> | null>(null);
+  const [treePathSteps, setTreePathSteps] = useState<NavigationPath['steps']>(
+    [],
+  );
   const [pathUnavailable, setPathUnavailable] =
     useState<PathUnavailable | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -374,6 +376,24 @@ function App() {
       setPathPage(result.steps.items);
       setPathTotal(result.steps.totalCount);
       setPathCursor(result.steps.nextCursor);
+      const highlightSteps = [...result.steps.items];
+      let highlightCursor = result.steps.nextCursor;
+      while (highlightCursor && highlightSteps.length < NODE_WINDOW - 1) {
+        const nextPage = await request<
+          Omit<NavigationPath, 'steps'> & {
+            steps: Page<NavigationPath['steps'][number]>;
+          }
+        >(
+          pageUrl(
+            `${API}/runs/${jobId}/path`,
+            highlightCursor,
+            Math.min(PAGE_SIZE, NODE_WINDOW - 1 - highlightSteps.length),
+          ),
+        );
+        highlightSteps.push(...nextPage.steps.items);
+        highlightCursor = nextPage.steps.nextCursor;
+      }
+      setTreePathSteps(highlightSteps.slice(0, NODE_WINDOW - 1));
       setPathUnavailable(null);
     } else if (!['running', 'validating'].includes(summary.job.state)) {
       try {
@@ -390,6 +410,7 @@ function App() {
       setPath(null);
       setPathPage([]);
       setPathTotal(0);
+      setTreePathSteps([]);
     }
   }, []);
 
@@ -746,20 +767,13 @@ function App() {
     () => new Map(nodes.map((node) => [node.nodeId, node])),
     [nodes],
   );
-  const pathNodeIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (!path) return ids;
-    let current = nodes.find(
-      (node) => node.article.pageId === path.target.pageId,
-    );
-    while (current && !ids.has(current.nodeId)) {
-      ids.add(current.nodeId);
-      current = current.parentId ? nodeById.get(current.parentId) : undefined;
-    }
-    return ids;
-  }, [nodeById, nodes, path]);
   const graph = useMemo(() => {
     const { positions, rendered } = layoutTree(nodes, NODE_WINDOW);
+    const pathHighlight = getTreePathHighlight(
+      path,
+      treePathSteps,
+      new Set(rendered.map((node) => node.nodeId)),
+    );
     const flowNodes: Node<{ label: ReactNode }>[] = rendered.map((node) => ({
       id: node.nodeId,
       position: positions.get(node.nodeId) ?? { x: 0, y: 0 },
@@ -778,8 +792,9 @@ function App() {
               node.status === 'exhausted' ? 'backtracked-node' : '',
               node.status === 'failed' ? 'failed-node' : '',
               node.status === 'target' ? 'destination-node' : '',
+              node.status === 'target' && path ? 'destination-found' : '',
               node.nodeId === selectedId ? 'selected' : '',
-              pathNodeIds.has(node.nodeId) ? 'exact-path-node' : '',
+              pathHighlight.nodeIds.has(node.nodeId) ? 'exact-path-node' : '',
               entryCue?.nodeId === node.nodeId ? 'entry-event' : '',
               returnCue?.fromNodeId === node.nodeId ? 'backtracked-event' : '',
             ]
@@ -806,7 +821,7 @@ function App() {
           >
             <strong>{node.article.title}</strong>
             <span>{displayNodeState(node)}</span>
-            {pathNodeIds.has(node.nodeId) && (
+            {pathHighlight.nodeIds.has(node.nodeId) && (
               <span className="path-node-label">On exact path</span>
             )}
             <small>
@@ -830,7 +845,13 @@ function App() {
         type: 'default',
         animated: false,
         className: [
-          pathNodeIds.has(node.parentId!) && pathNodeIds.has(node.nodeId)
+          pathHighlight.edgeKeys.has(
+            navigationEdgeKey(
+              node.parentId!,
+              node.incomingOptionId ?? '',
+              node.nodeId,
+            ),
+          )
             ? 'exact-path-edge'
             : '',
           entryCue?.nodeId === node.nodeId ? 'forward-entry-edge' : '',
@@ -854,8 +875,13 @@ function App() {
             }
           : {}),
       }));
-    return { flowNodes, flowEdges, total: nodes.length };
-  }, [entryCue, nodes, pathNodeIds, returnCue, selectedId]);
+    return {
+      flowNodes,
+      flowEdges,
+      total: nodes.length,
+      hiddenPathArticleCount: pathHighlight.hiddenArticleCount,
+    };
+  }, [entryCue, nodes, path, returnCue, selectedId, treePathSteps]);
 
   function clearTraversalCues() {
     if (returnCueTimer.current !== null) {
@@ -899,7 +925,6 @@ function App() {
           sourceUrl,
           targetUrl,
           maxArticles: budget,
-          traversalMode,
         }),
       });
       setJob(result.job);
@@ -908,6 +933,7 @@ function App() {
       historyJobId.current = null;
       setPath(null);
       setPathUnavailable(null);
+      setTreePathSteps([]);
       setOptions([]);
       setSelectedId(null);
       lastSequence.current = 0;
@@ -946,6 +972,7 @@ function App() {
     historyJobId.current = null;
     setPath(null);
     setPathUnavailable(null);
+    setTreePathSteps([]);
     setOptions([]);
     setSelectedId(null);
     setError('');
@@ -954,11 +981,13 @@ function App() {
 
   async function loadMorePath() {
     if (!job || !pathCursor) return;
-    const page = await request<Page<NavigationPath['steps'][number]>>(
-      pageUrl(`${API}/runs/${job.jobId}/path`, pathCursor),
-    );
-    setPathPage((current) => [...current, ...page.items]);
-    setPathCursor(page.nextCursor);
+    const result = await request<
+      Omit<NavigationPath, 'steps'> & {
+        steps: Page<NavigationPath['steps'][number]>;
+      }
+    >(pageUrl(`${API}/runs/${job.jobId}/path`, pathCursor));
+    setPathPage((current) => [...current, ...result.steps.items]);
+    setPathCursor(result.steps.nextCursor);
   }
 
   const currentTitle =
@@ -1099,8 +1128,9 @@ function App() {
             <p className="eyebrow">WIKIPEDIA · DEPTH-FIRST SEARCH</p>
             <h1>Find a path through Wikipedia</h1>
             <p className="intro">
-              Choose strict link-order DFS or guided DFS. Both use a real
-              depth-first stack and backtracking.
+              Guided DFS ranks observed links by local relevance evidence while
+              exploring one branch at a time with a depth-first stack and
+              backtracking. It does not guarantee the shortest path.
             </p>
             <form onSubmit={(event) => void startSearch(event)} noValidate>
               <label>
@@ -1139,24 +1169,6 @@ function App() {
                   onChange={(event) => setBudget(Number(event.target.value))}
                 />
               </label>
-              <label className="mode-label">
-                Traversal mode
-                <select
-                  aria-label="Traversal mode"
-                  value={traversalMode}
-                  onChange={(event) =>
-                    setTraversalMode(event.target.value as TraversalMode)
-                  }
-                >
-                  <option value="strict">Strict DFS</option>
-                  <option value="guided">Guided DFS</option>
-                </select>
-              </label>
-              <p className="helper mode-help">
-                {traversalMode === 'guided'
-                  ? 'Guided DFS prioritizes observed links using destination title, link label and local context. It remains depth-first, checks canonical identities, and does not guarantee the shortest path.'
-                  : 'Strict DFS follows the original hyperlink order and returns the first route it discovers; it does not guarantee the shortest path.'}
-              </p>
               <p className="helper" role="status">
                 {!liveConfigurationLoaded
                   ? 'Checking local Kiwix and Live Wikipedia availability…'
@@ -1189,8 +1201,7 @@ function App() {
             <section className="run-header">
               <div>
                 <p className="eyebrow">
-                  {job.providerKind.toUpperCase()} PROVIDER ·{' '}
-                  {job.traversalMode === 'guided' ? 'GUIDED DFS' : 'STRICT DFS'}
+                  {job.providerKind.toUpperCase()} PROVIDER · GUIDED DFS
                 </p>
                 <h1>
                   {job.source?.title ?? sourceUrl.split('/').at(-1)}{' '}
@@ -1261,14 +1272,12 @@ function App() {
                 <strong>{displayState(job)}</strong>
                 <span>
                   {job.state === 'found'
-                    ? job.traversalMode === 'guided'
-                      ? `${pathTotal} observed link clicks · relevance-prioritized DFS; not guaranteed shortest`
-                      : `${pathTotal} observed link clicks · first route found by strict DFS`
+                    ? `${pathTotal} observed link clicks · relevance-prioritized DFS; not guaranteed shortest`
                     : (job.terminalReason ??
                       pathUnavailable?.reason ??
                       'Partial exploration records are available below.')}
                 </span>
-                {job.traversalMode === 'guided' && terminal && (
+                {terminal && (
                   <span>
                     Relevance scoring overhead:{' '}
                     {job.profile.relevanceScoringMs.toFixed(2)} ms
@@ -1346,6 +1355,15 @@ function App() {
                     The canvas displays the first {NODE_WINDOW} recorded
                     articles in traversal order. The complete event record
                     remains available from the run history API.
+                  </p>
+                )}
+                {path && graph.hiddenPathArticleCount > 0 && (
+                  <p className="helper" role="status">
+                    {graph.hiddenPathArticleCount} of {path.pathClickCount + 1}{' '}
+                    articles on the recorded path are outside this {NODE_WINDOW}
+                    -article canvas window. The exact path below retains the
+                    complete route; only recorded path nodes and edges in the
+                    visible window are highlighted.
                   </p>
                 )}
                 <div
@@ -1451,11 +1469,9 @@ function App() {
               {path && (
                 <>
                   <p className="helper">
-                    {pathTotal} clicks ·{' '}
-                    {job.traversalMode === 'guided'
-                      ? 'Guided DFS prioritizes relevance and does not guarantee the shortest path.'
-                      : 'Strict DFS follows original link order and does not guarantee the shortest path.'}{' '}
-                    Each article and link lists its recorded source.
+                    {pathTotal} clicks · Guided DFS prioritizes relevance and
+                    does not guarantee the shortest path. Each article and link
+                    lists its recorded source.
                   </p>
                   <ol className="path-steps">
                     <li className="path-article">
@@ -1887,15 +1903,14 @@ function App() {
                                   {option.context && (
                                     <small>{option.context}</small>
                                   )}
-                                  {job?.traversalMode === 'guided' &&
-                                    option.relevance && (
-                                      <small className="relevance-details">
-                                        Guided priority #
-                                        {option.relevance.guidedOrder} · score{' '}
-                                        {option.relevance.score}/1000 ·{' '}
-                                        {relevanceDescription(option)}
-                                      </small>
-                                    )}
+                                  {option.relevance && (
+                                    <small className="relevance-details">
+                                      Guided priority #
+                                      {option.relevance.guidedOrder} · score{' '}
+                                      {option.relevance.score}/1000 ·{' '}
+                                      {relevanceDescription(option)}
+                                    </small>
+                                  )}
                                 </div>
                               </li>
                             );

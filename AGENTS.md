@@ -1,8 +1,8 @@
 # WikiPath — Coding Agent Instructions
 
-**Version:** 1.8 (owner-authorized final integration and UI Modules 1–3)
+**Version:** 2.0 (UI Module 4 complete)
 **Scope:** Entire WikiPath repository.
-**Current phase:** Final integration is complete on `main`; the `performance-optimization` branch is preserved. UI Modules 1–3 are complete on local `ui-ux-improvements` with no commit or push. Await owner approval before UI Module 4 or public deployment.
+**Current phase:** UI Modules 1–4 are complete on `ui-ux-improvements`. Stop for owner review before UI Module 5. Preserve the current worktree; do not commit, push or merge without separate approval.
 
 This is the entry point for anyone implementing WikiPath, including AI coding agents. It defines how to discover requirements, select work, verify changes, and carry context forward. Detailed specifications belong to the documents below. Do not treat this file as permission to begin development.
 
@@ -36,7 +36,7 @@ Finalizing planning documents, asking for a plan or opening this repository is n
 
 ## 3. Non-negotiable product requirements
 
-Build the local-first WikiPath MVP: an educational English Wikipedia directed-graph explorer with Strict DFS and owner-authorized Guided DFS. Strict is the default. Both source and destination article URLs are mandatory, start empty on cold load, and require an explicit Start action. The approved article budget is 1–100,000 distinct visits (default 1,000); separate operational limits govern real requests.
+Build the local-first WikiPath MVP: an educational English Wikipedia directed-graph explorer whose sole traversal algorithm is deterministic Guided DFS. Candidate links are relevance-ranked from locally available metadata; ties retain original hyperlink order. Both source and destination article URLs are mandatory, start empty on cold load, and require an explicit Start action. The approved article budget is 1–100,000 distinct visits (default 1,000); separate operational limits govern real requests.
 
 The MVP must provide all three:
 - **Live search progress:** real current article, visit/depth/backtrack metrics, actual events and safe cancellation.
@@ -47,7 +47,7 @@ No source-only mode, BFS, all-path enumeration, account system, required databas
 
 ### Algorithm invariants
 
-Implement iterative TypeScript DFS with explicit stack frames, canonical page-ID visited set, first-visit parent/incoming-option records and one active branch at a time. In Strict mode use the original recorded hyperlink order exactly. In Guided mode keep original option records/order indexes unchanged and traverse separate candidate indexes by deterministic relevance rank, then original position for ties. Do not use BFS, parallelize branches or claim a shortest path. Stop on the first canonical target visit; target on the final allowed visit succeeds. If source equals target after resolution, return one unique article and zero clicks without expansion.
+Implement iterative TypeScript DFS with explicit stack frames, canonical page-ID visited set, first-visit parent/incoming-option records and one active branch at a time. Keep original option records/order indexes unchanged and traverse separate candidate indexes by deterministic relevance rank, then original position for ties. Do not use BFS, parallelize branches or claim a shortest path. Stop on the first canonical target visit; target on the final allowed visit succeeds. If source equals target after resolution, return one unique article and zero clicks without expansion.
 
 Return the first actual route DFS discovers, never claim it is shortest or unique. Use observed link evidence; no invented routes, visits or counts. Count path clicks as route articles minus one. Keep visits, options examined/extracted, tree children, normal backtracks, failure returns and actual network requests distinct. A return to a parent is DFS state restoration, not proof of a reverse Wikipedia link.
 
@@ -66,7 +66,7 @@ Expected organization (create as needed through approved tasks):
 - `tests/` — deterministic fixtures, unit, integration and end-to-end tests
 - root `AGENTS.md`, README, workspace configuration, lockfile and sample environment configuration
 
-The backend owns traversal, run lifecycle, truthful metrics and event records. The GraphProvider abstraction owns graph retrieval. Runtime retrieval follows memory → source-aware SQLite → local Kiwix when configured → protected Live Wikipedia fallback. Keep Live and Kiwix observations source/snapshot isolated. FixtureProvider may be injected by automated tests to drive either traversal mode and its results must be explicitly labelled. Do not expose fixture selection through the frontend or public API. The frontend renders authoritative data and never implements a second crawler or DFS. Keep job management, stores, routes, UI and domain logic separate.
+The backend owns traversal, run lifecycle, truthful metrics and event records. The GraphProvider abstraction owns graph retrieval. Runtime retrieval follows memory → source-aware SQLite → local Kiwix when configured → protected Live Wikipedia fallback. Keep Live and Kiwix observations source/snapshot isolated. FixtureProvider may be injected by automated tests to drive Guided DFS and its results must be explicitly labelled. Do not expose fixture selection through the frontend or public API. The frontend renders authoritative data and never implements a second crawler or DFS. Keep job management, stores, routes, UI and domain logic separate.
 
 ## 5. Responsible retrieval, security and bounded resources
 
@@ -81,7 +81,7 @@ Read ARCHITECTURE §§4, 6, 7, 10 and RULES §§4, 6–7 before provider/API wor
 
 ## 6. UI rules
 
-Follow the current DESIGN baseline: dark-default/light theme without resetting active run state; top-down bounded React Flow exploration tree and separate full-width vertical path. The permanent inspector, article list and history panel are absent. Selecting a visible node opens the full-screen article inspector, which uses only the existing recorded node and paged options APIs, traps focus, closes with Escape, and restores the prior canvas viewport and trigger focus. Preserve option order, available Guided evidence and provenance. Distinguish states with labels/style as well as color. The canvas remains capped at 100 visible nodes. Show Strict/Guided traversal choice without changing the established tree design.
+Follow the current DESIGN baseline: dark-default/light theme without resetting active run state; top-down bounded React Flow exploration tree and separate full-width vertical path. The permanent inspector, article list and history panel are absent. Selecting a visible node opens the full-screen article inspector, which uses only the existing recorded node and paged options APIs, traps focus, closes with Escape, and restores the prior canvas viewport and trigger focus. Preserve option order, Guided score evidence and provenance. Highlight only path nodes and edges present in the actual reconstructed navigation path; identify path articles outside the 100-node canvas window. Distinguish states with labels/style as well as color. The canvas remains capped at 100 visible nodes. Guided DFS is the only algorithm; do not show a traversal selector or accept obsolete Strict DFS requests.
 
 Animate genuine backend events, in correct order; a return cue must not create a reverse hyperlink. Coalesce visual updates for performance without losing authoritative history; do not artificially slow DFS for animation or simulate visits during waits. Respect reduced-motion, manual selection/panning, keyboard focus, accessible alternatives, contrast and responsive layout. No fake progress; runtime article and link provenance must identify the actual Kiwix snapshot or Live observation, while internal test fixtures remain truthfully labelled.
 
@@ -117,8 +117,8 @@ A task is done only when its applicable acceptance criteria and checks are verif
 
 TASKS is the progress source of truth; MEMORY is the evidence/context record. Before handing off to another agent or session, refresh MEMORY's current snapshot, preserve decision IDs and chronological factual logs, note any unrun tests, blockers and the exact next task. Do not record secrets or unverified assumptions as facts. Read existing project state rather than relying on a model's conversational memory.
 
-The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7, performance Modules 1–5 and post-release UI Modules 1–3 are complete. Module 5 is committed as `fa944c3` and pushed; `main` was fast-forwarded to it after explicit owner authorization. The `performance-optimization` branch remains on origin for reference. UI Modules 1–3 are uncommitted on the local `ui-ux-improvements` branch; no merge or push is authorized. Preserve the existing ZIM and `.env`; wait for explicit owner approval before UI Module 4 or public deployment.
+The initial planning and authorization note above is historical. Current verified status is in TASKS and MEMORY: T01–T30, G1–G7, performance Modules 1–5 and post-release UI Modules 1–4 are complete. Module 5 is committed as `fa944c3` and pushed; `main` was fast-forwarded to it after explicit owner authorization. Preserve the existing ZIM and `.env`. Do not commit, push, merge or start UI Module 5 without separate approval.
 
 ## 10. Finalization
 
-The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30, performance Modules 1–5, final Git integration, and UI Modules 1–3. Module 5 evidence and final branch state are recorded in TASKS.md, PERFORMANCE.md and MEMORY.md; UI Module 3 evidence is recorded in the current project documents. No public deployment is authorized. This file does not independently authorize work beyond the owner's current instructions.
+The original version 1.0 planning instructions were approved on 2026-12-19; that planning-only status is historical. The owner later authorized T01–T30, performance Modules 1–5, final Git integration, and UI Modules 1–4. UI Module 4 removes Strict DFS support and makes Guided DFS the only algorithm. Current evidence and branch status are recorded in TASKS.md and MEMORY.md. No public deployment is authorized. This file does not independently authorize work beyond the owner's current instructions.

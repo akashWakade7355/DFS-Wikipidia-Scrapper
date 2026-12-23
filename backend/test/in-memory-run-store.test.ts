@@ -79,13 +79,14 @@ async function makeResult(jobId: string, sourceLinks = 3): Promise<DfsResult> {
     [
       ['branch', 'Branch'],
       ['other', 'Other'],
-      ['target', 'Target'],
+      ['filler', 'Filler'],
     ] as Array<[string, string]>
   ).slice(0, sourceLinks);
   const provider = new FixtureProvider([
     article('Source', rootLinks),
     article('Branch', [['target', 'Target']]),
     article('Other'),
+    article('Filler'),
     article('Target'),
   ]);
   return runDepthFirstSearch(
@@ -108,7 +109,6 @@ function job(jobId: string) {
     requestedArticleBudget: 4,
     operationalLimits,
     providerKind: 'fixture' as const,
-    traversalMode: 'strict' as const,
     settingsStatus: 'not_applicable' as const,
     state: 'validating' as const,
     createdAt: now,

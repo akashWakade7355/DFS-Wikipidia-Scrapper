@@ -8,7 +8,8 @@ test('requires both valid English Wikipedia article URLs', async ({ page }) => {
   ).toBeVisible();
   const start = page.getByRole('button', { name: 'Start search' });
   await expect(start).toBeDisabled();
-  await expect(page.getByLabel('Traversal mode')).toHaveValue('strict');
+  await expect(page.getByLabel('Traversal mode')).toHaveCount(0);
+  await expect(page.getByText(/Guided DFS ranks observed links/)).toBeVisible();
   const providerConfiguration = await page.request
     .get('/api/health')
     .then((response) => response.json());
@@ -225,6 +226,12 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await expect(page.locator('.react-flow__edge.exact-path-edge')).toHaveCount(
     2,
   );
+  await expect(
+    page.locator('.article-node.destination-found.exact-path-node'),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('.article-node').filter({ hasText: 'First branch' }),
+  ).not.toHaveClass(/exact-path-node/);
   const stateColors = await page.evaluate(() => {
     const color = (selector: string) => {
       const node = document.querySelector(selector);
@@ -285,10 +292,7 @@ test('runs a fixture-backed search and shows progress, tree and exact path', asy
   await page.getByRole('button', { name: 'Fit View' }).click();
   await expect(
     page.getByText(
-      'Strict DFS follows original link order and does not guarantee the shortest path.',
-      {
-        exact: false,
-      },
+      /Guided DFS prioritizes relevance and does not guarantee the shortest path/,
     ),
   ).toBeVisible();
   await expect(
@@ -331,7 +335,8 @@ test('inspects recorded article details, relationships, links and modal behavior
     .locator('.react-flow__viewport')
     .getAttribute('style');
   await sourceNode.focus();
-  await sourceNode.press('Enter');
+  await expect(sourceNode).toBeFocused();
+  await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Inspector source' });
   await expect(dialog).toBeVisible();
   await expect(
@@ -497,7 +502,7 @@ test('shows a retryable recorded-options error without leaving the inspector', a
   await expect(dialog).toBeVisible();
 });
 
-test('guided mode prioritizes a canonical destination and explains its ranking', async ({
+test('Guided DFS is the sole mode and prioritizes a canonical destination', async ({
   page,
 }) => {
   await page.goto('/');
@@ -507,7 +512,7 @@ test('guided mode prioritizes a canonical destination and explains its ranking',
   await page
     .getByLabel('Destination article URL')
     .fill('https://en.wikipedia.org/wiki/Destination');
-  await page.getByLabel('Traversal mode').selectOption('guided');
+  await expect(page.getByLabel('Traversal mode')).toHaveCount(0);
   await expect(
     page.getByText(/does not guarantee the shortest path/),
   ).toBeVisible();
@@ -554,6 +559,42 @@ test('guided mode prioritizes a canonical destination and explains its ranking',
   await expect(page.locator('.path-panel .helper').first()).toContainText(
     'does not guarantee the shortest path',
   );
+});
+
+test('reports successful path articles outside the bounded canvas window', async ({
+  page,
+}) => {
+  const wikipediaRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).hostname === 'en.wikipedia.org') {
+      wikipediaRequests.push(request.url());
+    }
+  });
+  await page.goto('/');
+  await page
+    .getByLabel('Source article URL')
+    .fill('https://en.wikipedia.org/wiki/Long_path_source');
+  await page
+    .getByLabel('Destination article URL')
+    .fill('https://en.wikipedia.org/wiki/Long_path_destination');
+  await page.getByRole('button', { name: 'Start search' }).click();
+
+  await expect(page.locator('.outcome strong')).toHaveText(
+    'Destination found',
+    {
+      timeout: 10_000,
+    },
+  );
+  await expect(page.locator('.flow-wrap .react-flow__node')).toHaveCount(100);
+  await expect(
+    page.getByText(
+      '2 of 102 articles on the recorded path are outside this 100-article canvas window.',
+      { exact: false },
+    ),
+  ).toBeVisible();
+  await expect(page.locator('.article-node.exact-path-node')).toHaveCount(100);
+  await expect(page.locator('.article-node.destination-found')).toHaveCount(0);
+  expect(wikipediaRequests).toEqual([]);
 });
 
 test('adapts theme without losing selection and stays accessible on mobile', async ({

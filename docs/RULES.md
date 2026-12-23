@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | RULES.md |
-| Version | 1.5 |
-| Status | Approved baseline with owner-authorized performance and UI Modules 1–3 |
-| Product baseline | PRD.md v1.8 |
-| Architecture baseline | ARCHITECTURE.md v1.8 |
-| Design baseline | DESIGN.md v1.6 |
+| Version | 1.6 |
+| Status | Approved baseline with owner-authorized performance and UI Modules 1–4 |
+| Product baseline | PRD.md v1.9 |
+| Architecture baseline | ARCHITECTURE.md v1.9 |
+| Design baseline | DESIGN.md v1.7 |
 | Applies to | All human and AI-assisted MVP development |
 
 ## 1. Purpose
@@ -110,8 +110,8 @@ Policy reference for implementation-time review: https://foundation.wikimedia.or
 
 ## 8. Frontend design and accessibility rules
 
-- Follow the current DESIGN.md v1.5 baseline. Dark is the explicit default; the accessible light/dark toggle persists its choice in localStorage and does not track operating-system appearance. Theme changes preserve search state. Use shared semantic style tokens and accessible contrast.
-- Display the top-down, ordered React Flow DFS tree prominently at full content width; place the separate full-width vertical navigation path below. Under the owner-approved Module 1 interface amendment, the permanent inspector, visible article list and visible history panel are removed. Keep selection/option logic and backend APIs for the future Module 3 inspector; do not restore a visible substitute in Module 1.
+- Follow the current DESIGN.md v1.7 baseline. Dark is the explicit default; the accessible light/dark toggle persists its choice in localStorage and does not track operating-system appearance. Theme changes preserve search state. Use shared semantic style tokens and accessible contrast.
+- Display the top-down, ordered React Flow DFS tree prominently at full content width; place the separate full-width vertical navigation path below. The permanent inspector, visible article list and visible history panel remain absent. A full-screen inspector opens from visible tree nodes and uses the existing recorded node and paged options APIs; do not add a permanent side panel.
 - Draw only actual first-visit child edges. Distinguish observed option counts and node statuses without inventing visits. Keep ordered backtrack records in backend history and drive only actual graph return cues. Graph-node buttons and essential controls must remain keyboard accessible with meaningful labels; the owner-approved amendment removes the article-list alternative from the current UI.
 - Animate actual backend events in order: node entry, forward edge, option state, labelled DFS return, failure or final route highlight. A skipped/cycle link cannot create a duplicate node. Do not fabricate reverse links, fake waiting activity, artificially slow DFS for animation, or let animation mutate authoritative data.
 - Honor reduced-motion with equivalent instant state changes. Avoid forced pan while the user is inspecting nodes. Batch visual work, preserve complete ordered event history, and use bounded graph windows and paged/virtualized lists.
@@ -155,7 +155,7 @@ Do not run irreversible cleanup, destructive Git operations, public deployments 
 A task is done only when its approved acceptance criteria are satisfied, code is consistent with the documented baselines, applicable tests and checks are verified, errors/resource limits are handled, and its completion is recorded. A task with unrun required tests or a known blocking issue remains incomplete.
 
 The MVP is ready for owner review only when:
-- Both inputs are required, strict DFS is correct, and all terminal states are truthful.
+- Both inputs are required, Guided DFS is correct, and all terminal states are truthful.
 - The branching exploration tree, recorded options and backtrack history remain correct in backend/API evidence, and the separate exact navigation hierarchy satisfies its acceptance criteria. Apply the current owner-approved visibility amendment to the tree, inspector and history UI.
 - Real SSE progress, cancellation, memory limits, source handling, accessible adaptive design and responsive behavior are verified.
 - The deterministic 100,000-node fixture test and permitted small live smoke test are documented, with no unsupported promise of live-scale success.
@@ -189,15 +189,15 @@ The project owner explicitly approved strict coding standards, continuous testin
 
 This is the approved development rules baseline, with the Module 4 amendment below. Retain all remaining drafted rules as the baseline. Carry these decisions into TASKS.md and AGENTS.md, and record material changes and verification outcomes in MEMORY.md. Any further change to these approved rules requires project owner approval and updates to the affected documentation.
 
-## 14. Owner-approved Module 4 implementation rules
+## 14. Performance Module 4 implementation rules
 
-- Strict DFS MUST remain the default and MUST preserve original option order and prior behavior for identical observations.
+- Guided DFS MUST be the sole supported traversal algorithm. Do not expose a mode selector or `TraversalMode` type. The request contract MUST reject the obsolete `traversalMode` field, including `"strict"`, instead of stripping it or silently defaulting.
 - Guided DFS MUST remain iterative, stack-based depth-first search with canonical visited tracking, one active branch, cycle handling and actual backtracking. It MUST NOT use BFS, A*, bidirectional search or shortest-path logic.
 - Relevance scoring MUST use only locally available observed metadata. It MUST be deterministic, preserve original hyperlink indices, retain every valid candidate and provide a stable tie-break by original hyperlink order.
-- A score MUST NOT establish canonical identity, visitation, an edge or a path. The normal provider and canonical identity checks remain authoritative.
+- A score MUST NOT establish canonical identity, visitation, an edge or a path. Normal provider and canonical identity checks remain authoritative.
 - Search results MUST preserve exact observed hyperlink evidence and source/snapshot provenance. Guided exploration order is separate from DOM order.
 - Do not raise or bypass Wikimedia caps, pacing, serialization, cancellation or timeout controls to meet benchmark targets. Do not download another dataset without owner approval.
-- Tests MUST prove strict regression and guided priority, determinism, backtracking, cycles, misleading scores, unreachable destinations, exact path and source provenance. Frontend tests MUST exercise both modes.
+- Tests MUST prove candidate priority, determinism, backtracking, cycles, misleading scores, unreachable destinations, exact path, source provenance and explicit rejection of obsolete Strict requests. Frontend tests MUST verify that no selector remains.
 
 ## 15. Owner-approved Module 5 completion rules
 
@@ -223,7 +223,16 @@ Module 5 final verification followed the existing evidence and safety rules with
 
 - Open one full-screen modal inspector from any visible node by pointer or native keyboard activation. Keep the tree/search mounted; do not add a permanent side panel or alter the 100-node display window.
 - Use existing backend tree and paged option records only. Do not add endpoints, shared contracts, providers, external Wikipedia requests, traversal changes or fabricated article, option, score, relationship or provenance evidence.
-- Preserve option extraction order. Search and visited/not-visited filters must search all recorded option pages when needed; distinguish actual backend status from the plain-language visited indicator. Guided score/rationale is optional evidence and appears only when present on Guided records.
+- Preserve option extraction order. Search and visited/not-visited filters must search all recorded option pages when needed; distinguish actual backend status from the plain-language visited indicator. Guided score/rationale appears only when present in the recorded option.
 - Provide canonical article identity, depth/status, parent/recorded children, observed-link and visited-child counts, provenance/snapshot and explicit Open on Wikipedia action. State when a relationship is outside the loaded tree window or extraction data is unavailable.
 - Move focus into the modal, contain Tab/Shift+Tab, close with Escape or a named control, inert the underlying application, restore the original viewport/zoom and focus on close, and preserve live run state and option query/filter/page during updates. Support current light/dark themes and responsive layouts.
-- Test modal focus, exact viewport restoration, data accuracy, option pagination/search/filter, active traversal, both themes and error/empty/loading states with deterministic fixtures. Use isolated dedicated web/API ports and disable reuse of pre-existing servers. No UI Module 4, commit or push is authorized by this amendment.
+- Test modal focus, exact viewport restoration, data accuracy, option pagination/search/filter, active traversal, both themes and error/empty/loading states with deterministic fixtures. Use isolated dedicated web/API ports and disable reuse of pre-existing servers.
+
+## 19. Owner-approved UI Module 4 implementation rules
+
+- Guided DFS MUST be the only traversal algorithm in the frontend, backend, shared request/job contracts and runtime configuration. Do not silently accept obsolete Strict requests. Preserve existing traversal mechanics and provider safeguards.
+- Keep candidate scoring deterministic and local. Keep the provider option array and DOM indexes unchanged; use separate ranked indexes and original-order tie-breaking. Preserve all candidates, score evidence, link order and canonical identity checks.
+- Preserve the finalized node/edge geometry, canvas cap, themes and inspector. Active-node, traversal-edge, backtrack, destination and successful-path cues MUST be driven by recorded traversal/path data and honor reduced motion.
+- Highlight successful route edges only when the actual `NavigationPath` step's `from`, `optionId` and `next` match the observed tree edge. Do not infer path edges from ancestry. Keep non-path branches visible, and identify path articles outside the first 100 canvas nodes.
+- Keep tests fixture-backed and ports isolated. Verify mode-field rejection, guided priority/ties, DFS/backtracking/cycles/budgets/cancellation, exact path, visual states, both themes and inspector behavior during an active run. Do not make live Wikipedia calls for deterministic coverage.
+- Do not implement UI Module 5, commit, push, merge, download another dataset, alter provider/cache/database behavior, or change the existing API request protections.

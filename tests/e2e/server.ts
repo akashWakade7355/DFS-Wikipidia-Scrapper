@@ -45,6 +45,46 @@ const slowSource: FixtureArticle = {
   })),
   delayMs: 10_000,
 };
+const longPathFixture: FixtureArticle[] = Array.from(
+  { length: 102 },
+  (_unused, index) => {
+    const title =
+      index === 0
+        ? 'Long path source'
+        : index === 101
+          ? 'Long path destination'
+          : `Long path page ${index}`;
+    const identity = {
+      ...sourceFixture.identity,
+      pageId: `long-${index}`,
+      title,
+      canonicalUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}`,
+      requestedReference: title,
+    };
+    if (index === 101) return { identity, options: [] };
+    const nextTitle =
+      index + 1 === 101
+        ? 'Long path destination'
+        : `Long path page ${index + 1}`;
+    const nextUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(nextTitle.replaceAll(' ', '_'))}`;
+    return {
+      identity,
+      options: [
+        {
+          ...sourceFixture.options[0]!,
+          optionId: `long-${index}:0`,
+          sourceId: identity.pageId,
+          orderIndex: 0,
+          originalHref: `/wiki/${encodeURIComponent(nextTitle.replaceAll(' ', '_'))}`,
+          safeClickUrl: nextUrl,
+          observedLabel: `Next: ${nextTitle}`,
+          targetReference: nextTitle,
+          targetPageId: `long-${index + 1}`,
+        },
+      ],
+    };
+  },
+);
 const inspectorSource: FixtureArticle = {
   identity: {
     ...sourceFixture.identity,
@@ -82,6 +122,7 @@ const manager = new SearchManager({
   createProvider: () =>
     new FixtureProvider([
       ...backtrackingFixture,
+      ...longPathFixture,
       guidedSource,
       slowSource,
       inspectorSource,

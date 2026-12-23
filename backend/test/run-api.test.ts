@@ -36,7 +36,7 @@ describe('run REST API', () => {
       .expect(202);
     const jobId = start.body.job.jobId as string;
     expect(start.body.job.providerKind).toBe('fixture');
-    expect(start.body.job.traversalMode).toBe('strict');
+    expect(start.body.job).not.toHaveProperty('traversalMode');
     expect(start.body.job.state).toBe('validating');
 
     const summary = await client.get(`/api/runs/${jobId}`).expect(200);
@@ -93,7 +93,7 @@ describe('run REST API', () => {
     expect(events.text).toContain('event: run_finished');
   });
 
-  it('accepts and returns an explicitly requested Guided DFS mode', async () => {
+  it('rejects obsolete traversal-mode requests rather than silently running them', async () => {
     const app = createApp({
       manager: createFixtureSearchManager(),
       sessions: new LocalSessionManager(),
@@ -101,11 +101,12 @@ describe('run REST API', () => {
     const client = request.agent(app);
     await client.get('/api/session').expect(200);
 
-    const start = await sameOrigin(client.post('/api/runs'))
+    await sameOrigin(client.post('/api/runs'))
+      .send({ ...searchInput, traversalMode: 'strict' })
+      .expect(400);
+    await sameOrigin(client.post('/api/runs'))
       .send({ ...searchInput, traversalMode: 'guided' })
-      .expect(202);
-
-    expect(start.body.job.traversalMode).toBe('guided');
+      .expect(400);
   });
 
   it('isolates runs by session and requires same-origin mutation headers', async () => {

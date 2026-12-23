@@ -245,9 +245,6 @@ button {
 .budget-label {
   max-width: 280px;
 }
-.mode-label {
-  max-width: 320px;
-}
 .helper {
   font-size: 13px;
   color: var(--secondary-text);
@@ -502,6 +499,9 @@ button {
   background: var(--found-bg);
   color: var(--found-text);
 }
+.article-node.destination-found {
+  border-width: 3px;
+}
 .article-node.current-node {
   outline: 3px solid var(--current-border);
   outline-offset: 3px;
@@ -551,6 +551,8 @@ button {
   stroke-dasharray: 7 5;
 }
 .react-flow__edge.forward-entry-edge .react-flow__edge-path {
+  stroke: var(--current-border);
+  stroke-width: 2.5px;
   stroke-dasharray: 8 5;
   animation: forward-travel var(--motion-return) ease-out both;
 }
